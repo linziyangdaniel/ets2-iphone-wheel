@@ -14,11 +14,14 @@ struct Controls: Equatable {
     var buttons: UInt32 = 0
     var centerEvent: UInt8 = 0
     var armEvent: UInt8 = 0
+    var enter = false
+    var view: CabView?
 
     func encoded() -> Data {
         func axis(_ n: Double) -> UInt8 { UInt8(bitPattern: Int8((n.clamped(-1,1)*127).rounded())) }
         func pedal(_ n: Double) -> UInt8 { UInt8((n.clamped(0,1)*255).rounded()) }
-        var d = Data([0x51, driving ? 1 : 0])
+        let mode:UInt8 = 1 | (enter ? 2 : 0) | ((view?.rawValue ?? 0) << 2)
+        var d = Data([0x51, driving ? mode : 0])
         d.put(sequence)
         d.put(session)
         d.put(Int16((steering.clamped(-1,1)*32767).rounded()))
@@ -44,6 +47,8 @@ struct Dashboard: Equatable {
     var driving: Bool { flags & 4 != 0 }
     var rearm: Bool { flags & 8 != 0 }
     var linked: Bool { flags & 16 != 0 }
+    var supportsCabKeys: Bool { flags & 32 != 0 }
+    var cabKeysBlocked: Bool { flags & 64 != 0 }
 
     init?(_ data: Data) {
         let b = [UInt8](data)

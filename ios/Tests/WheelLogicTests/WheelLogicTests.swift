@@ -33,8 +33,10 @@ final class WheelLogicTests: XCTestCase {
         old.slots[0].y=0.25
         old.smoothing=0.075
         var new=Options.restored(from:try JSONEncoder().encode(old))
-        XCTAssertEqual(new.slots.map(\.number),Array(1...31))
-        XCTAssertEqual(new.slots.filter(\.visible),old.slots)
+        let joy=new.slots.filter { $0.key.isVJoy }
+        XCTAssertEqual(joy.map(\.number),Array(1...31))
+        XCTAssertEqual(joy.filter(\.visible),old.slots)
+        XCTAssertEqual(new.slots.filter{!$0.key.isVJoy && $0.visible}.map(\.key),[.enter,.cabPad])
         XCTAssertEqual(new.smoothing,0.075)
         var keys=Buttons()
         keys.press(.windowUp,at:1)
@@ -48,6 +50,63 @@ final class WheelLogicTests: XCTestCase {
             new.slots[i].visible=true
         }
         XCTAssertEqual(keys.mask(new.slots,at:4),0x7fffffff)
+    }
+    func testCabKeysRemainInsideOneBluetoothRecord() throws {
+        XCTAssertEqual(CabView.keypad.map{$0.map(\.number)}, [[7,8,9],[4,5,6]])
+        var input=Controls()
+        input.enter=true
+        input.view = .rightFront
+        XCTAssertEqual(input.encoded()[1],0)
+        input.driving=true
+        input.gas=1
+        input.buttons=0x7fffffff
+        for view in CabView.allCases {
+            input.view=view
+            let frame=input.encoded()
+            XCTAssertEqual(frame.count,20)
+            XCTAssertEqual(frame[1],3+view.rawValue*4)
+            XCTAssertEqual(frame[10],255)
+            XCTAssertEqual(frame[14],255)
+            XCTAssertEqual(frame[17],127)
+        }
+        let flags=try XCTUnwrap(Dashboard(Data(hex:"52730500785634128403090300000000B80B50FB")!))
+        XCTAssertTrue(flags.supportsCabKeys && flags.cabKeysBlocked)
+        var keys=Buttons()
+        keys.press(.lookRightFront,at:10)
+        keys.release(.lookRightFront)
+        XCTAssertEqual(keys.view(at:10.03),.rightFront)
+        keys.press(.lookAhead,at:10.04)
+        XCTAssertEqual(keys.view(at:10.05),.ahead)
+        keys.release(.lookAhead)
+        XCTAssertNil(keys.view(at:10.2))
+        XCTAssertEqual(keys.mask(Slot.originals,at:10.05),0)
+    }
+    func testRowsPersistAndReclaimPedalSpace() throws {
+        var o=Options()
+        let slots=o.slots
+        var pressed=Buttons()
+        pressed.press(.left,at:2);pressed.press(.shiftDown,at:2)
+        XCTAssertEqual(pressed.mask(slots,at:2.1,rows:.top),1)
+        XCTAssertEqual(pressed.mask(slots,at:2.1,rows:.bottom),128)
+        XCTAssertEqual(pressed.mask(slots,at:2.1,rows:.none),0)
+        for mode in ShortcutRows.allCases {
+            o.rows=mode
+            XCTAssertEqual(Options.restored(from:try JSONEncoder().encode(o)).rows,mode)
+            XCTAssertEqual(slots.filter(mode.shows).count,2+(mode.topEnabled ? 7:0)+(mode.bottomEnabled ? 7:0))
+            for width in [588.0,647.0,813.0,904.0] {
+                let layout=CockpitLayout(width:width,height:264,slots:slots,rows:mode)
+                XCTAssertGreaterThanOrEqual(layout.centerHeight,140)
+                if mode.topEnabled {XCTAssertGreaterThanOrEqual(layout.top-layout.keyHeight,14)}
+                else {XCTAssertEqual(layout.top,6)}
+                if mode.bottomEnabled {XCTAssertGreaterThanOrEqual(layout.bottom-layout.keyHeight,14)}
+                else {XCTAssertEqual(layout.bottom,6)}
+                let left=layout.position(slots[32])
+                let right=layout.position(slots[31])
+                XCTAssertGreaterThan(left.x-layout.keyWidth/2,layout.pedalWidth+10)
+                XCTAssertLessThan(right.x+layout.keyWidth/2,width-layout.pedalWidth-10)
+                XCTAssertEqual(left.y,layout.centerY)
+            }
+        }
     }
     func testSharedWireFormat() throws {
         let packet = Controls(sequence: 65534,session: 0x12345678,driving: true,

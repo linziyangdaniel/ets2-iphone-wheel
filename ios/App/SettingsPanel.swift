@@ -6,71 +6,195 @@ struct EditorBar: View {
         HStack(spacing:10) {
             Label("编辑布局",systemImage:"hand.draw").font(.subheadline.weight(.semibold))
             Spacer()
-            Button("按键列表 · \(driver.settings.slots[driver.selected].title)") {
-                driver.panel = .layout
+            Button { driver.panel = .library } label:{
+                Label("按键库",systemImage:"square.grid.2x2.fill")
             }.glassButton().accessibilityIdentifier("edit-slots")
             Button("完成") {driver.editing = false}.glassButton().tint(.sea).accessibilityIdentifier("finish-layout")
         }.frame(height:40)
     }
 }
 
-struct SlotPanel: View {
+private struct RowSwitch: View {
     @EnvironmentObject var driver: Driver
-    @State private var reset = false
-    @Environment(\.dismiss) private var dismiss
     var body: some View {
+        Picker("快捷键行",selection:$driver.settings.rows) {
+            ForEach(ShortcutRows.allCases,id:\.self) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }.pickerStyle(.segmented).accessibilityIdentifier("visible-rows")
+    }
+}
+
+struct SlotPanel:View {
+    @EnvironmentObject var driver:Driver
+    @Environment(\.dismiss) private var dismiss
+    @State private var detail:Bool
+    init(detail:Bool) { _detail=State(initialValue:detail) }
+
+    var body:some View {
         NavigationStack {
-            Form {
-                Section("选择快捷键") {
-                    Picker("目标按键",selection:$driver.selected) {
-                        ForEach(driver.settings.slots.indices,id:\.self) { i in
-                            let item=driver.settings.slots[i]
-                            Text(item.title + (item.visible ? "" : " · 已隐藏")).tag(i)
-                        }
+            Group {
+                if detail { SlotEditor(index:driver.selected) }
+                else {
+                    KeyLibrary { index in
+                        driver.selected=index
+                        detail=true
                     }
-                    let name=Binding<String>(get:{driver.settings.slots[driver.selected].customName ?? ""},set:{
-                        driver.settings.slots[driver.selected].customName=$0.isEmpty ? nil : String($0.prefix(6))
-                    })
-                    LabeledContent("自定义名称") {
-                        TextField(driver.settings.slots[driver.selected].key.rawValue,text:name)
-                            .multilineTextAlignment(.trailing).autocorrectionDisabled()
-                    }
-                    Toggle("显示在驾驶页",isOn:$driver.settings.slots[driver.selected].visible)
-                    Adjust(label:"按键大小",value:$driver.settings.slots[driver.selected].size,
-                           range:0.75...1.65,step:0.05,unit:"%",multiplier:100)
-                }
-                Section {
-                    Picker("vJoy 按钮",selection:$driver.settings.slots[driver.selected].number) {
-                        ForEach(1...31,id:\.self) { n in
-                            Text("按钮 \(n)").tag(n)
-                        }
-                    }
-                    let selected=driver.settings.slots[driver.selected]
-                    if let other=driver.settings.slots.first(where:{$0.key != selected.key && $0.number == selected.number && $0.visible}) {
-                        Text("与「\(other.title)」共用按钮 \(selected.number)").foregroundStyle(Color.amber)
-                    }
-                } header: { Text("游戏映射") } footer: {
-                    Text("在欧卡按键设置中绑定同一个按钮编号。32 号专用于视角朝前。关闭本页可继续拖动按键。")
-                }
-                Section {
-                    Button("重新排布此按键") {
-                        let i = driver.selected
-                        let slot=Slot.originals[i]
-                        driver.settings.slots[i].x=slot.x
-                        driver.settings.slots[i].y=slot.y
-                        driver.settings.slots[i].size=slot.size
-                        driver.settings.slots[i].visible=true
-                    }
-                    Button("恢复全部布局和映射",role:.destructive){reset=true}
                 }
             }
-            .navigationTitle("布局与按键")
+            .navigationTitle(detail ? "编辑按键" : "按键库")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成"){dismiss()} } }
-            .confirmationDialog("恢复所有按钮的位置、大小和映射？",isPresented:$reset,titleVisibility:.visible) {
-                Button("恢复默认值",role:.destructive){driver.settings.slots=Slot.originals}
-                Button("取消",role:.cancel){}
+            .toolbar {
+                if detail {
+                    ToolbarItem(placement:.cancellationAction) {
+                        Button { detail=false } label:{ Label("按键库",systemImage:"chevron.left") }
+                            .accessibilityIdentifier("back-to-keys")
+                    }
+                }
+                ToolbarItem(placement:.confirmationAction) { Button("完成"){dismiss()} }
             }
+        }.tint(.sea).presentationDetents([.large])
+    }
+}
+
+private struct KeyLibrary:View {
+    @EnvironmentObject var driver:Driver
+    let select:(Int)->Void
+    private var order:[Int] {
+        let slots=driver.settings.slots
+        return slots.indices.filter{!slots[$0].key.isVJoy} + slots.indices.filter{slots[$0].key.isVJoy}
+    }
+    var body:some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                RowSwitch()
+                Text("点按图标编辑，眼睛划线表示已隐藏。中央独立控件不随上下排收起。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:105),spacing:10)],spacing:10) {
+                    ForEach(order,id:\.self) { index in
+                        let slot=driver.settings.slots[index]
+                        let shown=driver.settings.rows.shows(slot)
+                        Button {select(index)} label:{
+                            VStack(spacing:5) {
+                                ControlGlyph(key:slot.key,size:24).foregroundStyle(shown ? Color.sea:Color.white.opacity(0.55))
+                                Text(slot.title).font(.subheadline.bold()).foregroundStyle(.primary).lineLimit(1)
+                                Text(slot.mapping).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth:.infinity,minHeight:90)
+                            .background(.thinMaterial,in:RoundedRectangle(cornerRadius:17))
+                            .overlay(alignment:.topTrailing) {
+                                if !shown {
+                                    Image(systemName:"eye.slash").font(.caption2).foregroundStyle(.secondary).padding(8)
+                                }
+                            }
+                            .overlay(RoundedRectangle(cornerRadius:17).stroke(
+                                index==driver.selected ? Color.sea : .white.opacity(0.08),lineWidth:1.2))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(slot.title + "，" + slot.mapping + (shown ? "" : "，已隐藏"))
+                        .accessibilityIdentifier("slot-\(slot.key.rawValue)")
+                    }
+                }
+            }.padding(.horizontal,18).padding(.vertical,12)
+        }
+    }
+}
+
+private struct SlotEditor:View {
+    @EnvironmentObject var driver:Driver
+    let index:Int
+    @State private var reset=false
+    @State private var mapping=false
+    private var item:Slot {driver.settings.slots[index]}
+
+    var body:some View {
+        Form {
+            Section {
+                HStack(spacing:14) {
+                    ControlGlyph(key:item.key,size:28).foregroundStyle(Color.sea)
+                    Text(item.key.rawValue).font(.headline)
+                    Spacer()
+                    if item.key.isVJoy {
+                        Button {mapping=true} label:{
+                            Label(item.mapping,systemImage:"square.grid.3x3.fill")
+                        }.buttonStyle(.bordered).accessibilityIdentifier("choose-vjoy")
+                    } else { Text(item.mapping).monospacedDigit().foregroundStyle(.secondary) }
+                }
+                let name=Binding<String>(get:{item.customName ?? ""},set:{
+                    driver.settings.slots[index].customName=$0.isEmpty ? nil : String($0.prefix(6))
+                })
+                LabeledContent("自定义名称") {
+                    TextField(item.key == .enter ? "Enter" : item.key.rawValue,text:name)
+                        .multilineTextAlignment(.trailing).autocorrectionDisabled()
+                }
+                Toggle("显示在驾驶页",isOn:$driver.settings.slots[index].visible)
+                    .accessibilityIdentifier("show-slot")
+                if item.visible && !driver.settings.rows.shows(item) {
+                    Text("该键所在的一排已收起。可在按键库顶部切换显示方式。").foregroundStyle(Color.amber)
+                }
+                Adjust(label:"按键大小",value:$driver.settings.slots[index].size,
+                       range:0.75...1.65,step:0.05,unit:"%",multiplier:100)
+                if item.key.isVJoy,let other=driver.settings.slots.first(where:{
+                    $0.key != item.key && $0.number == item.number && driver.settings.rows.shows($0)
+                }) {
+                    Text("与「\(other.title)」共用按钮 \(item.number)").foregroundStyle(Color.amber)
+                }
+            } footer:{
+                if item.key.isVJoy { Text("轻点按钮编号更换映射。请在欧卡中绑定相同编号。32 号专用于回正。") }
+                else if item.key == .cabPad { Text("在仪表中央展开六个驾驶舱视角，按小键盘顺序排列。") }
+                else { Text("电脑仅在欧卡处于前台时发送此键。无需占用 vJoy 按钮。") }
+            }
+            Section {
+                Button("恢复此键的默认位置和大小") {
+                    let slot=Slot.originals[index]
+                    driver.settings.slots[index].x=slot.x
+                    driver.settings.slots[index].y=slot.y
+                    driver.settings.slots[index].size=slot.size
+                    driver.settings.slots[index].visible=true
+                }
+                Button("恢复全部布局和映射",role:.destructive){reset=true}
+            }
+        }
+        .sheet(isPresented:$mapping) { MappingPicker(index:index).environmentObject(driver) }
+        .confirmationDialog("恢复所有按钮的位置、大小和映射？",isPresented:$reset,titleVisibility:.visible) {
+            Button("恢复默认值",role:.destructive){driver.settings.slots=Slot.originals; driver.settings.rows = .both}
+            Button("取消",role:.cancel){}
+        }
+    }
+}
+
+private struct MappingPicker:View {
+    @EnvironmentObject var driver:Driver
+    @Environment(\.dismiss) private var dismiss
+    let index:Int
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:93),spacing:10)],spacing:10) {
+                    ForEach(1...31,id:\.self) { number in
+                        let current=driver.settings.slots[index].number == number
+                        let slot=driver.settings.slots.first{$0.number==number}
+                        Button {
+                            driver.settings.slots[index].number=number
+                            dismiss()
+                        } label:{
+                            VStack(spacing:6) {
+                                if let slot {ControlGlyph(key:slot.key)}
+                                else {Image(systemName:"circle.dashed").font(.title3)}
+                                Text("按钮 \(number)").font(.subheadline.bold())
+                                Text(slot?.title ?? "空闲").font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .foregroundStyle(current ? Color.sea : .white)
+                            .frame(maxWidth:.infinity,minHeight:85)
+                            .background(.thinMaterial,in:RoundedRectangle(cornerRadius:15))
+                            .overlay(RoundedRectangle(cornerRadius:15).stroke(current ? Color.sea:.clear,lineWidth:1.5))
+                        }.buttonStyle(.plain).accessibilityIdentifier("vjoy-\(number)")
+                    }
+                }.padding(16)
+            }
+            .navigationTitle("选择 vJoy 按钮").navigationBarTitleDisplayMode(.inline)
+            .toolbar {ToolbarItem(placement:.cancellationAction) { Button("取消"){dismiss()} }}
         }.tint(.sea)
     }
 }
@@ -167,21 +291,16 @@ struct SettingsPanel: View {
     }
     @ViewBuilder var bindings:some View {
         Section {
+            RowSwitch()
+        } header:{Text("驾驶页快捷键")} footer:{Text("收起一排会释放空间给踏板和仪表，按键布局会保留。")}
+        Section {
+            Button {
+                driver.editing=true
+                driver.panel = .library
+            } label:{Label("打开图标按键库",systemImage:"square.grid.2x2.fill")}
             Button("进入布局编辑") {driver.editing=true;dismiss()}
-            ForEach(driver.settings.slots.indices,id:\.self) { i in
-                let slot=driver.settings.slots[i]
-                Button {
-                    driver.selected=i
-                    driver.editing=true
-                    dismiss()
-                } label:{
-                    HStack {
-                        Label(slot.title,systemImage:slot.key.symbol)
-                        Spacer()
-                        Text((slot.visible ? "" : "已隐藏 · ")+"按钮 \(slot.number)").foregroundStyle(.secondary)
-                    }
-                }
-            }
-        } header: { Text("选择按键并进入编辑，再点按键列表调整大小和映射") }
+        } footer: {
+            Text("驾驶页上轻点按键可编辑，长按并拖动可移位。按键库中也能恢复已隐藏的按键。")
+        }
     }
 }

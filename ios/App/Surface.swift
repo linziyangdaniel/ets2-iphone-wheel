@@ -19,7 +19,7 @@ struct FingerSurface: UIViewRepresentable {
         view.surface = self
         return view
     }
-    func updateUIView(_ uiView:Pad,context:Context) {uiView.surface = self}
+    func updateUIView(_ uiView:Pad,context:Context) {uiView.surface = self; uiView.accessibilityLabel=label}
     static func dismantleUIView(_ uiView:Pad,coordinator:()) {
         uiView.surface = nil
     }
@@ -82,8 +82,12 @@ struct PedalStrip: View {
                     Spacer()
                 }.padding(.leading,6)
                 VStack(spacing:4) {
-                    Image(systemName:gas ? "chevron.up.2" : "chevron.down.2")
-                        .foregroundStyle(level>0.7 ? .white : accent)
+                    VStack(spacing:-4) {
+                        ForEach(0..<2,id:\.self) { _ in
+                            Image(systemName:gas ? "chevron.up":"chevron.down")
+                                .font(.system(size:14,weight:.bold))
+                        }
+                    }.foregroundStyle(level>0.7 ? .white : accent).accessibilityHidden(true)
                     Text(gas ? "油门" : "刹车").font(.system(size:14,weight:.semibold))
                     Text("\(Int((level*100).rounded()))%").font(.system(size:15,weight:.bold,design:.rounded)).monospacedDigit()
                 }
@@ -94,6 +98,7 @@ struct PedalStrip: View {
                     driver.pedal(gas:gas,at:Double(p.y/max(s.height,1)),pressed:true)
                 },end:{_,_ in driver.pedal(gas:gas,at:0,pressed:false)})
             }
+            .accessibilityIdentifier(gas ? "gas-pedal":"brake-pedal")
         }
     }
 }
