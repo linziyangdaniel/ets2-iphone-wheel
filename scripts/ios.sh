@@ -12,7 +12,7 @@ APP="$BUILD/derived/Build/Products/Release-iphoneos/Wheel.app"
 plutil -lint "$APP/Info.plist"
 test ! -e "$APP/embedded.mobileprovision"
 xcrun lipo -verify_arch arm64 "$APP/Wheel"
-xcrun vtool -show-build "$APP/Wheel" | grep -E 'platform +IOS$'
+xcrun vtool -show-build "$APP/Wheel" | grep -Ei 'platform[[:space:]]+IOS[[:space:]]*$'
 mkdir "$BUILD/Payload"
 ditto "$APP" "$BUILD/Payload/Wheel.app"
 cd "$BUILD"

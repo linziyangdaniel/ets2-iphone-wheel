@@ -1,0 +1,235 @@
+import SwiftUI
+import CoreMotion
+import UIKit
+
+enum Panel: String, Identifiable {
+    case pairing, settings, layout, scanner
+    var id: String {rawValue}
+}
+
+// All driver state and radio callbacks are serialized on the main queue.
+final class Driver: ObservableObject {
+    @Published var settings: Options {
+        didSet {
+            if oldValue.digital != settings.digital { state.gas = 0; state.brake = 0 }
+            if let data = try? JSONEncoder().encode(settings) { defaults.set(data,forKey:"driver.v1") }
+        }
+    }
+    @Published var panel: Panel?
+    @Published private(set) var dash: Dashboard?
+    @Published private(set) var active = false
+    @Published private(set) var arming = false
+    @Published private(set) var motionOK = false
+    @Published var state = Controls()
+    @Published var editing = false
+    @Published var selected = 0
+    @Published var message = "请选择连接方式"
+    @Published var detail = ""
+    @Published var searching = false
+    @Published var transport = ""
+    @Published var badge = ""
+    private let defaults = UserDefaults.standard
+    private let motion = CMMotionManager()
+    private let haptics = Feedback()
+    private var link: Link?
+    private var timer: Timer?
+    private var wheel = WheelMotion()
+    private var look = LookMotion()
+    private var buttons = Buttons()
+    private var angle: Double?
+    private var latestMotion = 0.0, lastTick = 0.0, lastAck = 0.0, lastSend = 0.0, armAt = 0.0
+    private var lastTap = -1.0, lastTapPoint = CGPoint.zero
+    private var time: Double { ProcessInfo.processInfo.systemUptime }
+    var connected: Bool { dash?.linked == true }
+    var live: Bool { connected && dash?.live == true }
+    var ready: Bool { connected && dash?.ready == true && motionOK }
+    var liveLamps: UInt8 { live ? dash?.lamps ?? 0 : 0 }
+    var canControl: Bool { active && !arming && !editing && panel == nil }
+    var status: String {
+        if editing {return "编辑布局"}
+        if arming {return "正在校准"}
+        if active {return transport + (live ? " · 驾驶中" : " · 无遥测")}
+        if !connected {return searching ? "连接中" : "未连接"}
+        if dash?.ready != true {return "请启用 vJoy"}
+        if !motionOK {return "请竖起手机"}
+        return transport+" · 已就绪"
+    }
+
+    init() {
+        settings = Options.restored(from:UserDefaults.standard.data(forKey:"driver.v1"))
+    }
+    func start() {
+        guard timer == nil else {return}
+        if motion.isDeviceMotionAvailable {
+            motion.deviceMotionUpdateInterval = 1.0/60
+            motion.startDeviceMotionUpdates()
+        } else {detail = "设备不支持体感转向"}
+        let clock = Timer(timeInterval:1.0/60,repeats:true) { [weak self] _ in self?.tick() }
+        timer = clock
+        RunLoop.main.add(clock,forMode:.common)
+    }
+    func standBy() {
+        disarm()
+        motion.stopDeviceMotionUpdates()
+        timer?.invalidate(); timer = nil
+        haptics.quiet(); motionOK=false; angle=nil; lastTick=0
+    }
+    func background() {
+        standBy()
+        disconnect()
+        detail = "已暂停，请重新连接"
+    }
+    func connect(_ pair:Pairing) {
+        disconnect()
+        transport = "Wi-Fi"
+        settings.preferredBluetooth = false
+        searching = true
+        message = "正在连接 " + pair.address
+        link = LocalLink(pair,received: { [weak self] in self?.receive($0) },notice: { [weak self] in self?.message = $0 })
+    }
+    func bluetooth() {
+        disconnect()
+        settings.preferredBluetooth = true
+        transport = "蓝牙"
+        searching = true
+        message = "准备蓝牙服务"
+        link = BluetoothLink(received:{ [weak self] in self?.receive($0) },
+            notice:{ [weak self] in self?.message = $0 },lost:{ [weak self] in self?.lost() })
+    }
+    func disconnect() {
+        disarm()
+        link?.stop()
+        link = nil
+        if connected { buzz(.disconnected) }
+        dash = nil; state = Controls(); lastAck = 0; transport = ""; searching = false; message = "请选择连接方式"
+    }
+    private func lost() {
+        let notify = connected
+        disarm()
+        dash = nil; state.session = 0; lastAck = 0
+        searching = link != nil
+        message = "连接中断，请检查电脑端"
+        if notify { buzz(.disconnected) }
+    }
+    func buzz(_ feeling:Feeling, scale:Double=1) {
+        let key = feeling.rawValue
+        guard !settings.disabled.contains(key) else {return}
+        haptics.play(feeling,level:settings.levels[key] ?? feeling.level,scale:scale)
+    }
+
+    private func receive(_ d:Dashboard) {
+        let old = dash
+        if let old, old.session == d.session {
+            let diff = d.sequence &- old.sequence
+            if diff >= 32768 && old.linked && d.linked { return }
+        }
+        if state.session != d.session {
+            if active || arming { disarm(); detail = "请重新校准" }
+            state.session = d.session
+        }
+        lastAck = time
+        dash = d
+        if d.linked && old?.linked != true {
+            buzz(.connected)
+            searching = false
+            message = transport + " 已连接"
+            detail = ""
+        }
+        if (active || arming) && (d.rearm || !d.ready || !d.linked) {
+            disarm(); detail = "控制已暂停，请重新校准"
+        }
+        if arming && d.driving { arming=false; active=true }
+        if active && !d.driving && !arming { disarm() }
+        guard let old, d.session == old.session, old.live, d.live, active else {return}
+        if d.gear != old.gear && d.gear != 0 { buzz(.gear) }
+        if d.impactID != old.impactID {buzz(.impact,scale:Double(d.impact)/255)}
+        else if d.bumpID != old.bumpID {buzz(.bump,scale:Double(d.bump)/255)}
+    }
+    func open(_ destination:Panel) { disarm(); panel=destination }
+    func arm() {
+        guard ready, let angle else {
+            if !connected {open(.pairing)} else { detail = "启用 vJoy 并横握手机，屏幕朝向自己" }
+            return
+        }
+        guard panel == nil, !editing else {return}
+        clearInputs()
+        wheel.calibrate(angle)
+        armAt = time; arming = true; active=false
+        state.armEvent &+= 1
+        state.driving = true
+        detail = ""
+        Orientation.lock()
+        UIApplication.shared.isIdleTimerDisabled = true
+        send()
+    }
+    private func clearInputs() {
+        state.steering=0; state.brake=0; state.gas=0; state.pan=0; state.tilt=0; state.buttons=0
+        look=LookMotion(); buttons=Buttons(); lastTap = -1
+    }
+    func disarm() {
+        let wasDriving = active || arming
+        active=false; arming=false; state.driving=false
+        clearInputs()
+        if wasDriving {send(); Orientation.unlock()}
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+    private func send() {
+        guard let link else {return}
+        state.sequence &+= 1
+        link.send(state.encoded())
+        lastSend=time
+    }
+    private func tick() {
+        let now=time, dt=lastTick>0 ? now-lastTick : 1/60
+        lastTick=now
+        if let data=motion.deviceMotion {
+            if let current=WheelMotion.angle(x:data.gravity.x,y:data.gravity.y),now-data.timestamp<0.25 {
+                angle=current; latestMotion=data.timestamp
+            }
+        }
+        let usable=angle != nil && now-latestMotion<0.23
+        if motionOK != usable { motionOK = usable }
+        guard link != nil else {return}
+        if lastAck>0 && now-lastAck>0.65 { lost() }
+        if (active || arming) && (!motionOK || dt>0.25 || (arming && now-armAt>1.2)) {
+            disarm()
+            detail = "控制已暂停，请竖起屏幕并重新校准"
+        }
+        if active, let angle {
+            state.steering=wheel.update(angle,lock:settings.lock,deadZone:settings.deadZone,smoothing:settings.smoothing,dt:dt) * (settings.invertWheel ? -1 : 1)
+            if look.step(now,dashboard:dash) {centerView()}
+            state.pan=look.x * (settings.invertX ? -1 : 1)
+            state.tilt=look.y * (settings.invertY ? -1 : 1)
+            state.buttons=buttons.mask(settings.slots,at:now)
+        }
+        if active || arming || now-lastSend >= (connected ? 0.065 : 0.105) { send() }
+    }
+    func pedal(gas:Bool,at position:Double,pressed:Bool) {
+        guard canControl else {return}
+        let amount=Pedal.amount(position,pressed:pressed,digital:settings.digital)
+        if gas {state.gas=amount} else {state.brake=amount}
+    }
+    func press(_ action:ActionKey,down:Bool) {
+        guard canControl else { return }
+        if down {buttons.press(action,at:time); buzz(.tap)}
+        else {buttons.release(action)}
+    }
+    func lookStart() {
+        if canControl { look.begin(at:time) }
+    }
+    func glance(_ dx:Double,_ dy:Double) {
+        if canControl {look.drag(dx:dx,dy:dy,at:time,sensitivity:settings.sensitivity)}
+    }
+    func lookEnd(_ position:CGPoint, tapped:Bool) {
+        guard canControl else {return}
+        look.finish(at:time,autoCenter:settings.autoCenter && !tapped)
+        if tapped && time-lastTap<0.34 && hypot(position.x-lastTapPoint.x,position.y-lastTapPoint.y)<50 {
+            centerView(); lastTap = -1
+        } else { lastTap=tapped ? time : -1; lastTapPoint=position }
+    }
+    private func centerView() {
+        look = LookMotion()
+        state.centerEvent &+= 1
+        buzz(.center)
+    }
+}

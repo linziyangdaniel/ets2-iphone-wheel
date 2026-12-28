@@ -25,12 +25,11 @@ jobs:
       - name: Test motion and protocol on Swift
         run: swift test --package-path ios
       - name: Build iPhone and Simulator
-        if: hashFiles('ios/App/WheelApp.swift') != ''
         run: |
           command -v xcodegen || brew install xcodegen
           bash scripts/ios.sh
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && hashFiles('artifacts/*.ipa') != ''
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: Wheel-iPhone-unsigned
           path: artifacts/*.ipa
