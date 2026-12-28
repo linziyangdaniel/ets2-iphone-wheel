@@ -6,6 +6,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstring>
+#include <cwchar>
 #include "scssdk_telemetry.h"
 #include "eurotrucks2/scssdk_telemetry_eut2.h"
 
@@ -93,7 +94,11 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version,
     if (version != SCS_TELEMETRY_VERSION_1_01) return SCS_RESULT_unsupported;
     const auto *api = static_cast<const scs_telemetry_init_params_v101_t*>(params);
     if (!api || shared) return SCS_RESULT_generic_error;
-    mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Snapshot), name);
+    // SCS always provides a game id. Keep the offline harness out of a running game's map.
+    wchar_t testName[96]{};
+    if (!api->common.game_id) swprintf_s(testName, L"%ls.test.%lu", name, GetCurrentProcessId());
+    mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Snapshot),
+                                 api->common.game_id ? name : testName);
     if (!mapping) return SCS_RESULT_generic_error;
     shared = static_cast<Snapshot*>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, sizeof(Snapshot)));
     if (!shared) { closeMap(); return SCS_RESULT_generic_error; }

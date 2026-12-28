@@ -32,7 +32,8 @@ int main() {
     api.register_for_event=onEvent; api.register_for_channel=onField;
     assert(init(0,&api)==SCS_RESULT_unsupported);
     assert(init(SCS_TELEMETRY_VERSION_1_01,&api)==SCS_RESULT_ok);
-    HANDLE map=OpenFileMappingW(FILE_MAP_READ,FALSE,L"Local\\ETS2.iPhone.Wheel.Telemetry.1");
+    auto name=L"Local\\ETS2.iPhone.Wheel.Telemetry.1.test."+std::to_wstring(GetCurrentProcessId());
+    HANDLE map=OpenFileMappingW(FILE_MAP_READ,FALSE,name.c_str());
     assert(map);
     auto buf=static_cast<const unsigned char*>(MapViewOfFile(map,FILE_MAP_READ,0,0,64));
     assert(buf && buf[60]==1);

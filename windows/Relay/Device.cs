@@ -5,8 +5,15 @@ using Wheel.Core;
 
 namespace WheelRelay;
 
+interface IWheelOutput : IDisposable
+{
+    bool Ready { get; }
+    string Open();
+    bool Write(Output frame);
+}
+
 // Load the installed x64 feeder, never a DLL from an arbitrary working directory.
-sealed class VirtualWheel : IDisposable
+sealed class VirtualWheel : IWheelOutput
 {
     const string Dll = "vJoyInterface.dll";
     const uint Id = 1;
@@ -83,7 +90,7 @@ sealed class VirtualWheel : IDisposable
     }
 }
 
-sealed class TruckReader : IDisposable
+sealed class TruckReader(string mapName = @"Local\ETS2.iPhone.Wheel.Telemetry.1") : IDisposable
 {
     private MemoryMappedFile? file;
     private MemoryMappedViewAccessor? view;
@@ -98,7 +105,7 @@ sealed class TruckReader : IDisposable
             {
                 if (now < retryAt) return default;
                 retryAt=now+1000;
-                file=MemoryMappedFile.OpenExisting(@"Local\ETS2.iPhone.Wheel.Telemetry.1",MemoryMappedFileRights.Read);
+                file=MemoryMappedFile.OpenExisting(mapName,MemoryMappedFileRights.Read);
                 view=file.CreateViewAccessor(0,64,MemoryMappedFileAccess.Read);
             }
             var v=view;

@@ -12,7 +12,7 @@ sealed record Nearby(ulong Address, string Name)
     public override string ToString() => $"{Name} · {Address & 0xffff:X4}";
 }
 
-// Windows is the BLE central. A phone advertises only while its Bluetooth screen is open.
+// Windows is the BLE central. The iPhone advertises in the foreground until subscribed.
 sealed class BluetoothLink : IDisposable
 {
     private readonly Engine engine;
@@ -103,7 +103,8 @@ sealed class BluetoothLink : IDisposable
             while (!cancel.IsCancellationRequested)
             {
                 using var writer=new DataWriter();
-                writer.WriteBytes(engine.Reply());
+                if(engine.Reply(epoch) is not { } reply) break;
+                writer.WriteBytes(reply);
                 var result=await characteristic.WriteValueAsync(writer.DetachBuffer(),GattWriteOption.WriteWithResponse);
                 if (result!=GattCommunicationStatus.Success)
                     throw new InvalidOperationException("蓝牙回传中断 · "+result);
@@ -114,7 +115,7 @@ sealed class BluetoothLink : IDisposable
         {
             if(!cancel.IsCancellationRequested)
             {
-                engine.EmergencyStop();
+                engine.EmergencyStop(epoch);
                 status("请重新搜索 · "+e.Message);
             }
         }
@@ -131,7 +132,7 @@ sealed class BluetoothLink : IDisposable
     {
         if (connected && !cancel.IsCancellationRequested && sender.ConnectionStatus==BluetoothConnectionStatus.Disconnected)
         {
-            engine.EmergencyStop();
+            engine.EmergencyStop(epoch);
             status("蓝牙已断开，请重新搜索");
         }
     }

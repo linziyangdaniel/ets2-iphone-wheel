@@ -22,7 +22,7 @@ public readonly record struct InputFrame(ushort Sequence, uint Session, bool Dri
         return true;
     }
 
-    public bool IsNeutral => Throttle == 0 && Brake == 0 && Pan == 0 && Tilt == 0 && Buttons == 0;
+    public bool IsNeutral => Steering == 0 && Throttle == 0 && Brake == 0 && Pan == 0 && Tilt == 0 && Buttons == 0;
 }
 
 // X, Y, Z and Rx, Ry. Reserved button 32 resets the in-cab view.

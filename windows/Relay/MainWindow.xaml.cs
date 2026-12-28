@@ -34,7 +34,11 @@ public partial class MainWindow : Window
         Closed+=(_,_)=>{closed=true; redraw.Stop(); ResetLinks(); engine.Dispose();};
         if(preview)
         {
-            Mode(false); QR.Source=RenderCode("PREVIEW ONLY");
+            Mode(false);
+            configuring=true;
+            Network.Items.Add(new Adapter(IPAddress.Parse("192.168.1.100"),"Wi-Fi"));
+            Network.SelectedIndex=0;
+            QR.Source=RenderCode("OFFLINE|192.168.1.100|00000000000000000000000000000000");
             Address.Text="192.168.1.100"; Hint.Text="在手机上打开掌舵，选择 Wi-Fi 扫描配对码。";
             return;
         }

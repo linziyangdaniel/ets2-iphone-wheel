@@ -26,6 +26,8 @@ public partial class App : Application
                 surface.Arrange(new Rect(0,0,952,746));
                 surface.UpdateLayout();
                 if(screen.ActualHeight<500) throw new InvalidOperationException("Window did not render.");
+                var field=window.Network.Template.FindName("Chosen",window.Network) as System.Windows.Controls.TextBlock;
+                if(field?.Text.Contains("192.168.1.100")!=true) throw new InvalidOperationException("Adapter name did not render.");
                 var bmp=new RenderTargetBitmap(952,746,96,96,PixelFormats.Pbgra32);
                 bmp.Render(surface);
                 var png=new PngBitmapEncoder();

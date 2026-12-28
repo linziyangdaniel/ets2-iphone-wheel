@@ -10,8 +10,8 @@ sealed class Engine : IDisposable
 {
     private readonly Session session=new();
     private readonly object gate=new();
-    private readonly VirtualWheel wheel=new();
-    private readonly TruckReader reader=new();
+    private readonly IWheelOutput wheel;
+    private readonly TruckReader reader;
     private readonly System.Threading.Timer timer;
     private string device="尚未启用";
     private Truck truck;
@@ -21,8 +21,10 @@ sealed class Engine : IDisposable
     private long nextSample;
     public int Generation {get {lock(gate) return generation;}}
 
-    public Engine()
+    public Engine(IWheelOutput? output=null, TruckReader? telemetry=null)
     {
+        wheel=output ?? new VirtualWheel();
+        reader=telemetry ?? new TruckReader();
         timer=new System.Threading.Timer(_=>Tick(),null,0,8);
     }
     public string Enable()
@@ -52,9 +54,14 @@ sealed class Engine : IDisposable
             device="已释放 vJoy";
         }
     }
-    public void EmergencyStop()
+    public void EmergencyStop(int? epoch=null)
     {
-        lock(gate) { session.Stop(); Apply(Environment.TickCount64); }
+        lock(gate)
+        {
+            if (epoch.HasValue && epoch!=generation) return;
+            session.Stop();
+            Apply(Environment.TickCount64);
+        }
     }
     void Apply(long now)
     {
@@ -97,9 +104,9 @@ sealed class Engine : IDisposable
             return true; // Also answer an authenticated hello with our current challenge.
         }
     }
-    public byte[] Reply()
+    public byte[]? Reply(int epoch)
     {
-        lock(gate) return session.Reply(wheel.Ready,truck);
+        lock(gate) return !closed && generation==epoch ? session.Reply(wheel.Ready,truck) : null;
     }
     public Activity Inspect()
     {
@@ -118,9 +125,11 @@ sealed class LanLink : IDisposable
     private readonly CancellationTokenSource stop=new();
     public string Code => Convert.ToHexString(key);
     public string Payload { get; }
-    public LanLink(IPAddress ip, Engine engine, Action<string> error)
+    public IPEndPoint Address { get; }
+    public LanLink(IPAddress ip, Engine engine, Action<string> error, int port=Wire.Port)
     {
-        udp=new UdpClient(new IPEndPoint(ip,Wire.Port));
+        udp=new UdpClient(new IPEndPoint(ip,port));
+        Address=(IPEndPoint)udp.Client.LocalEndPoint!;
         Payload=$"ETS2W1|{ip}|{Code}";
         int epoch=engine.Generation;
         var ct=stop.Token;
@@ -139,7 +148,8 @@ sealed class LanLink : IDisposable
                     long now=Environment.TickCount64;
                     if (now-lastSent<38) continue;
                     lastSent=now;
-                    await udp.SendAsync(Wire.Sign(engine.Reply(),key),message.RemoteEndPoint,ct);
+                    if(engine.Reply(epoch) is not { } reply) break;
+                    await udp.SendAsync(Wire.Sign(reply,key),message.RemoteEndPoint,ct);
                 }
             }
             catch(Exception e) when (e is SocketException or ObjectDisposedException or OperationCanceledException)

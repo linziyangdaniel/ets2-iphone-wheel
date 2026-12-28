@@ -2,7 +2,7 @@ name: Windows
 on:
   push:
     branches: [main]
-    paths: ['windows/**', 'native/**', 'scripts/*.ps1', '.github/workflows/windows.yml', 'docs/**']
+    paths: ['windows/**', 'native/**', 'design/Wheel.png', 'scripts/*.ps1', '.github/workflows/windows.yml', 'docs/Windows.md', 'docs/QRCoder-LICENSE.txt']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -15,22 +15,29 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
       - name: Exercise control frames and timeouts
         run: dotnet run -c Release --project windows/Tests
+      - name: Test UDP, telemetry and output on loopback
+        run: dotnet run -c Release --project windows/Integration
       - name: Build and load the SCS plugin with simulated channels
         run: ./scripts/plugin.ps1 -Test
-      - name: Package Windows receiver
-        run: dotnet publish windows/Relay -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o artifacts/receiver
-      - uses: actions/upload-artifact@v4
+      - name: Package Windows receiver and check startup
+        run: ./scripts/windows.ps1
+      - uses: actions/upload-artifact@v6
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: Wheel-Windows-x64
           path: |
-            artifacts/
-            docs/Windows.md
+            artifacts/receiver/
+            artifacts/plugin/
+            artifacts/licenses/
+            artifacts/Windows.md
+            artifacts/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
