@@ -20,7 +20,7 @@ struct Cockpit: View {
                 switch panel {
                 case .settings: SettingsPanel()
                 case .layout: SlotPanel()
-                case .pairing, .scanner: PairPanel()
+                case .pairing: PairPanel()
                 }
             }.environmentObject(driver).preferredColorScheme(.dark)
         }
@@ -88,10 +88,10 @@ private struct DrivingArea: View {
                 ForEach(driver.settings.slots.indices,id:\.self) { i in
                     let item = driver.settings.slots[i]
                     if item.visible {
-                        let ww = min(w/7-6,92) * item.size
-                        let hh = bh*item.size
+                        let ww: CGFloat = min(w/7-6,92) * CGFloat(item.size)
+                        let hh: CGFloat = bh * CGFloat(item.size)
                         KeyView(slot:item,index:i,area:geo.size,width:ww,height:hh)
-                            .position(x:ww/2 + item.x*(w-ww),y:hh/2 + item.y*(h-hh))
+                            .position(x:ww/2 + CGFloat(item.x)*(w-ww),y:hh/2 + CGFloat(item.y)*(h-hh))
                             .zIndex(driver.editing && i==driver.selected ? 2 : 1)
                     }
                 }
@@ -136,7 +136,7 @@ private struct KeyView: View {
                     .gesture(DragGesture(minimumDistance:0,coordinateSpace:.global)
                         .onChanged { value in
                             if origin == nil {
-                                origin = CGPoint(x:slot.x,y:slot.y)
+                                origin = CGPoint(x:CGFloat(slot.x),y:CGFloat(slot.y))
                                 driver.selected=index
                             }
                             guard let origin else { return }
@@ -210,7 +210,7 @@ private struct Cluster: View {
                 .frame(maxWidth:.infinity)
                 .allowsHitTesting(false)
                 FingerSurface(label:"视角触控板",start:{_,_ in driver.lookStart()},
-                    moved:{_,_,d in driver.glance(d.x,d.y)}, end:{p,tapped in driver.lookEnd(p,tapped:tapped)})
+                    moved:{_,_,d in driver.glance(Double(d.x),Double(d.y))}, end:{p,tapped in driver.lookEnd(p,tapped:tapped)})
             }
         }
     }
@@ -226,7 +226,7 @@ private struct SteeringGauge: View {
                 let h:CGFloat=n.isMultiple(of:5) ? 10:5
                 context.fill(Path(CGRect(x:x-0.65,y:(size.height-h)*0.5,width:1.3,height:h)),with:.color(.white.opacity(n==0 ? 0.86:0.35)))
             }
-            let x=mid+value*(mid-6)
+            let x=mid+CGFloat(value)*(mid-6)
             context.fill(Path(roundedRect:CGRect(x:x-2,y:0,width:4,height:size.height),cornerRadius:2),with:.color(.sea))
         }
     }

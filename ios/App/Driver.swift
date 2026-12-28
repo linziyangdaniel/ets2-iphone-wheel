@@ -3,7 +3,7 @@ import CoreMotion
 import UIKit
 
 enum Panel: String, Identifiable {
-    case pairing, settings, layout, scanner
+    case pairing, settings, layout
     var id: String {rawValue}
 }
 
@@ -27,7 +27,6 @@ final class Driver: ObservableObject {
     @Published var detail = ""
     @Published var searching = false
     @Published var transport = ""
-    @Published var badge = ""
     private let defaults = UserDefaults.standard
     private let motion = CMMotionManager()
     private let haptics = Feedback()

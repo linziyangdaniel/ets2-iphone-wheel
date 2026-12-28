@@ -70,7 +70,7 @@ struct PedalStrip: View {
                 VStack(spacing:0) {
                     Spacer(minLength:0)
                     LinearGradient(colors:[accent.opacity(0.86),accent.opacity(0.35)],startPoint:.top,endPoint:.bottom)
-                        .frame(height:geo.size.height*level)
+                        .frame(height:geo.size.height*CGFloat(level))
                 }.clipShape(shape)
                 HStack {
                     VStack(spacing:0) {
@@ -89,9 +89,9 @@ struct PedalStrip: View {
                 }
                 shape.stroke(accent.opacity(level>0 ? 0.8:0.3),lineWidth:1)
                 FingerSurface(label:gas ? "油门":"刹车",start:{p,s in
-                    driver.pedal(gas:gas,at:p.y/max(s.height,1),pressed:true)
+                    driver.pedal(gas:gas,at:Double(p.y/max(s.height,1)),pressed:true)
                 },moved:{p,s,_ in
-                    driver.pedal(gas:gas,at:p.y/max(s.height,1),pressed:true)
+                    driver.pedal(gas:gas,at:Double(p.y/max(s.height,1)),pressed:true)
                 },end:{_,_ in driver.pedal(gas:gas,at:0,pressed:false)})
             }
         }

@@ -79,7 +79,7 @@ struct Adjust: View {
         HStack(spacing:14) {
             Text(label).fixedSize()
             Slider(value:$value,in:range,step:step).accessibilityLabel(label)
-            Text("\(Int((value*multiplier).rounded()))\(unit)")
+            Text((value*multiplier).formatted(.number.precision(.fractionLength(0...1))) + unit)
                 .monospacedDigit().foregroundStyle(.secondary).frame(minWidth:61,alignment:.trailing)
         }
     }
@@ -111,7 +111,7 @@ struct SettingsPanel: View {
     @ViewBuilder var motion: some View {
         Section("体感方向盘") {
             Adjust(label:"单侧打满",value:$driver.settings.lock,range:35...360,step:5,unit:"°")
-            Adjust(label:"中心死区",value:$driver.settings.deadZone,range:0...8,step:0.5,unit:"°")
+            Adjust(label:"中心死区",value:$driver.settings.deadZone,range:0...8,step:0.1,unit:"°")
             Adjust(label:"转向平滑",value:$driver.settings.smoothing,range:0...0.16,step:0.005,unit:" ms",multiplier:1000)
             Toggle("反向转向",isOn:$driver.settings.invertWheel)
         }

@@ -46,7 +46,7 @@ struct Slot: Codable, Equatable, Identifiable {
     var id: ActionKey { key }
     static var originals: [Slot] {
         ActionKey.allCases.enumerated().map { i,key in
-            Slot(key:key, number:i+1, x:(Double(i%7)+0.5)/7, y:i<7 ? 0 : 1)
+            Slot(key:key, number:i+1, x:Double(i%7)/6, y:i<7 ? 0 : 1)
         }
     }
 }
