@@ -5,12 +5,13 @@ using Wheel.Core;
 
 namespace WheelRelay;
 
-readonly record struct Activity(string Device, bool Ready, string? Peer, InputFrame Frame, bool Driving, Truck Truck, long Packets, long Skips);
+readonly record struct Activity(string Device, bool Ready, string? Peer, InputFrame Frame, bool Driving, Truck Truck, long Packets, long Skips, bool KeyBlocked);
 sealed class Engine : IDisposable
 {
     private readonly Session session=new();
     private readonly object gate=new();
     private readonly IWheelOutput wheel;
+    private readonly CabKeyOutput keyboard;
     private readonly TruckReader reader;
     private readonly System.Threading.Timer timer;
     private string device="尚未启用";
@@ -21,9 +22,10 @@ sealed class Engine : IDisposable
     private long nextSample;
     public int Generation {get {lock(gate) return generation;}}
 
-    public Engine(IWheelOutput? output=null, TruckReader? telemetry=null)
+    public Engine(IWheelOutput? output=null, TruckReader? telemetry=null, IGameKeyboard? keys=null)
     {
         wheel=output ?? new VirtualWheel();
+        keyboard=new CabKeyOutput(keys ?? new EtsKeyboard());
         reader=telemetry ?? new TruckReader();
         timer=new System.Threading.Timer(_=>Tick(),null,0,8);
     }
@@ -65,14 +67,19 @@ sealed class Engine : IDisposable
     }
     void Apply(long now)
     {
-        if (!wheel.Ready) return;
+        if (!wheel.Ready) { keyboard.Apply(default); return; }
         try
         {
-            if (wheel.Write(session.Current(now))) return;
+            if (wheel.Write(session.Current(now)))
+            {
+                keyboard.Apply(session.Driving ? session.Last.Keys : default);
+                return;
+            }
             device="vJoy 失去连接，请重新启用";
         }
         catch (Exception ex) {device=ex.Message;}
         session.Stop();
+        keyboard.Apply(default);
         wheel.Dispose();
     }
     void Tick()
@@ -106,11 +113,11 @@ sealed class Engine : IDisposable
     }
     public byte[]? Reply(int epoch)
     {
-        lock(gate) return !closed && generation==epoch ? session.Reply(wheel.Ready,truck) : null;
+        lock(gate) return !closed && generation==epoch ? session.Reply(wheel.Ready,truck,keyboard.Blocked) : null;
     }
     public Activity Inspect()
     {
-        lock(gate) return new(device,wheel.Ready,session.Peer, session.Last,session.Driving,truck,session.Accepted,session.Missing);
+        lock(gate) return new(device,wheel.Ready,session.Peer, session.Last,session.Driving,truck,session.Accepted,session.Missing,keyboard.Blocked);
     }
     public void Dispose()
     {

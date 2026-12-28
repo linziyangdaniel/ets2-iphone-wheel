@@ -47,7 +47,8 @@ using (var verifier=new TruckReader(mapName))
     Check(!verifier.Read(Environment.TickCount64).Live,"paused game disables telemetry");
 }
 var device=new MockDevice();
-using var engine=new Engine(device,new TruckReader(mapName));
+var keys=new MockKeyboard();
+using var engine=new Engine(device,new TruckReader(mapName),keys);
 int epoch=engine.Generation;
 var errors=new System.Collections.Concurrent.ConcurrentQueue<string>();
 using var server=new LanLink(IPAddress.Loopback,engine,errors.Enqueue,port:0);
@@ -94,7 +95,32 @@ engine.Enable();
 await Exchange(Frame(false,1));
 var armed=await Exchange(Frame(true,2));
 Check((armed[1]&13)==5 && device.Current==Output.Idle,"explicit arming with neutral inputs");
+Check((armed[1]&32)!=0,"receiver advertises keyboard support");
+var keyed=Frame(true,2);
+keyed[1]=27;
+var blockedKeys=await Exchange(keyed);
+Check((blockedKeys[1]&64)!=0 && keys.Events.IsEmpty,"no Enter or view outside the foreground game");
+keys.Focused=true;
+await Exchange(keyed);
+Check(keys.Events.IsEmpty,"focus recovery does not replay a held interaction");
+await Exchange(Frame(true,2));
+var press=Frame(true,2,125);
+press[1]=27;
+await Exchange(press);
+Check(keys.Events.SequenceEqual(new[]{28,73}) && device.Current.Y>15000,"Enter and Num9 while using the accelerator");
+var held=Frame(true,2,125);held[1]=27;
+await Exchange(held);
+Check(keys.Events.Count==2,"held buttons do not repeat keyboard events");
+keys.Focused=false;
+await WaitFor(()=>keys.Events.Count==4,"focus loss releases Enter and Num9");
+Check(keys.Events.SequenceEqual(new[]{28,73,-28,-73}),"release only keys pressed by receiver");
+keys.Focused=true;
+await Exchange(Frame(true,2));
+ushort[] physical=[0x4B,0x4C,0x4D,0x47,0x48,0x49];
+for(int i=0;i<6;i++)
+    Check(CabKeyOutput.Scan((CabView)(i+1))==physical[i],$"cabin position uses keypad {i+4}");
 byte[] active=Frame(true,2,240);
+active[1]=3;
 BinaryPrimitives.WriteInt16LittleEndian(active.AsSpan(8),-16384);
 active[11]=33; active[12]=110; active[13]=221; active[15]=4; active[18]=1;
 await Exchange(active);
@@ -103,15 +129,18 @@ Check(result.X==8192 && result.Y>30000 && result.Z>4096 && result.Rx>20000 && re
     && result.Buttons==0x80000400,"wire to five axes, horn and view reset");
 await WaitFor(()=>device.Current.Buttons==1024,"view reset releases independently");
 await WaitFor(()=>device.Current==Output.Idle && engine.Inspect().Peer==null,"silence releases every control");
+Check(keys.Events.ToArray()[^1]==-28,"timeout releases interaction key");
 var old=await Exchange(active);
 var newToken=BinaryPrimitives.ReadUInt32LittleEndian(old.AsSpan(4));
 Check((old[1]&20)==0 && newToken!=token && device.Current==Output.Idle,"stale throttle cannot resume");
 token=newToken;
 await Exchange(Frame(false,2));
 await Exchange(Frame(true,3));
-await Exchange(Frame(true,3,145));
+var viewHeld=Frame(true,3,145);viewHeld[1]=9;
+await Exchange(viewHeld);
 engine.EmergencyStop();
 Check(device.Current==Output.Idle && !engine.Inspect().Driving,"emergency stop writes neutral immediately");
+Check(keys.Events.ToArray()[^1]==-76,"emergency stop releases Num5");
 var blocked=await Exchange(Frame(true,3,250));
 Check((blocked[1]&12)==8 && device.Current==Output.Idle,"held control cannot rearm");
 engine.Disconnect();
@@ -127,6 +156,13 @@ engine.Receive(next,"BLE",Frame(true,4,140));
 Check(!engine.Inspect().Ready && !engine.Inspect().Driving,"output failure releases device");
 Check(errors.IsEmpty,"no unexpected transport errors");
 
+sealed class MockKeyboard:IGameKeyboard
+{
+    public volatile bool Focused;
+    public bool GameFocused=>Focused;
+    public readonly System.Collections.Concurrent.ConcurrentQueue<int> Events=new();
+    public bool Set(ushort scanCode,bool down) { Events.Enqueue(down ? scanCode : -scanCode);return true; }
+}
 sealed class MockDevice:IWheelOutput
 {
     private readonly object gate=new();

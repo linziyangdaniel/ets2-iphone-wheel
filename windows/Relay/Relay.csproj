@@ -4,19 +4,39 @@
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
-    <UseWPF>true</UseWPF>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WindowsAppSDKDeploymentManagerInitialize>false</WindowsAppSDKDeploymentManagerInitialize>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+    <SelfContained>true</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishSingleFile>false</PublishSingleFile>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>WheelRelay</AssemblyName>
     <RootNamespace>WheelRelay</RootNamespace>
     <ApplicationIcon>Wheel.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="Wheel.ico" />
-    <Resource Include="../../design/Wheel.png" Link="Brand.png" />
+    <Content Include="Wheel.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../design/Wheel.png" Link="Brand.png" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Wheel.Core/Wheel.Core.csproj" />
     <PackageReference Include="QRCoder" Version="1.7.0" />
+    <!-- Only ship the WinUI stack from Windows App SDK 2.5.1. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4654" />
   </ItemGroup>
+  <!-- The .NET CLI publish file list omits the unpackaged WinUI resource index and compiled views. -->
+  <Target Name="PublishWheelViews" AfterTargets="Publish">
+    <ItemGroup>
+      <WheelView Include="$(TargetDir)$(AssemblyName).pri;$(TargetDir)App.xbf;$(TargetDir)MainWindow.xbf" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WheelView)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

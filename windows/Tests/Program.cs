@@ -8,6 +8,18 @@ static void Check(bool test, string name)
 var f = Convert.FromHexString("5101FEFF7856341200C080FF7F81341200000603");
 Check(InputFrame.TryRead(f,out var a) && a == new InputFrame(65534,0x12345678,true,-16384,128,255,127,-127,0x1234,6,3), "control bytes shared with Swift");
 Check(!InputFrame.TryRead(f.AsSpan(1),out _) && !InputFrame.TryRead(new byte[20],out _),"bad frames");
+foreach (byte mode in new byte[] {2,4,14,28,29,31,32,255})
+{
+    var invalid=(byte[])f.Clone(); invalid[1]=mode;
+    Check(!InputFrame.TryRead(invalid,out _),$"reject invalid cabin command {mode}");
+}
+var cabin=(byte[])f.Clone();
+for(byte view=1;view<=6;view++)
+{
+    cabin[1]=(byte)(3+view*4);
+    Check(InputFrame.TryRead(cabin,out var c) && c.Drive && c.Keys==new CabKeys(true,(CabView)view)
+          && Output.From(c,false)==Output.From(a,false),$"Swift Enter plus Num {view+3} leaves vJoy unchanged");
+}
 byte[] key = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
 var signed = Wire.Sign(f,key);
 Check(Convert.ToHexString(signed.AsSpan(20))=="44491E45A299917B14D6698277FE089186AE1622AB748ABE79EE25AA340D2CF8","authenticated packet shared with Swift");
@@ -34,6 +46,11 @@ idle=idle with { Session=session.Token };
 session.Receive("pc",idle,500,true);
 session.Receive("pc",arm with {Session=session.Token,Throttle=1},501,true);
 Check(session.Rearm && session.Current(501)==Output.Idle,"reject non-neutral start");
+session.Reset();
+session.Receive("pc",idle with {Session=session.Token},600,true);
+session.Receive("pc",arm with {Session=session.Token,Keys=new(true,CabView.Left)},601,true);
+Check(!session.Driving && session.Rearm,"reject keyboard input during calibration");
+Check(((Status)session.Reply(true,default,true)[1]).HasFlag(Status.CabKeys|Status.KeyBlocked),"capability and blocked indicators");
 var tel = new Telemetry();
 var s = new Sample(1000,63,25,9,3,30,-12,0,0,0,0,0,false);
 var t = tel.Update(s,1001);

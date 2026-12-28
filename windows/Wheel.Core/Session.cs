@@ -83,9 +83,10 @@ public sealed class Session
         Tick(now);
         return Driving ? Output.From(Last, now < centerUntil) : Output.Idle;
     }
-    public byte[] Reply(bool ready, Truck truck)
+    public byte[] Reply(bool ready, Truck truck, bool keyBlocked=false)
     {
-        var state = (ready ? Status.Device : 0) | (Driving ? Status.Driving : 0)
+        var state = Status.CabKeys | (keyBlocked ? Status.KeyBlocked : 0)
+            | (ready ? Status.Device : 0) | (Driving ? Status.Driving : 0)
             | (Rearm ? Status.Rearm : 0) | (Peer != null ? Status.Linked : 0);
         return Wire.Feedback(state, Last.Sequence, Token, truck);
     }

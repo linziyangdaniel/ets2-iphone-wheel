@@ -4,25 +4,40 @@ using System.Security.Cryptography;
 namespace Wheel.Core;
 
 [Flags]
-public enum Status : byte { Device = 1, Telemetry = 2, Driving = 4, Rearm = 8, Linked = 16 }
+public enum Status : byte { Device = 1, Telemetry = 2, Driving = 4, Rearm = 8, Linked = 16, CabKeys = 32, KeyBlocked = 64 }
+
+public enum CabView : byte { None, Left, Ahead, Right, LeftFront, Middle, RightFront }
+
+// The values are deliberately limited to Enter and the six in-cab positions.
+public readonly record struct CabKeys(bool Enter, CabView View)
+{
+    public static bool TryDecode(byte mode,out CabKeys keys)
+    {
+        keys=default;
+        if (mode==0) return true;
+        if ((mode&1)==0 || (mode>>2)>(byte)CabView.RightFront) return false;
+        keys=new((mode&2)!=0,(CabView)(mode>>2));
+        return true;
+    }
+}
 
 public readonly record struct InputFrame(ushort Sequence, uint Session, bool Drive, short Steering,
-    byte Throttle, byte Brake, sbyte Pan, sbyte Tilt, uint Buttons, byte CenterEvent, byte ArmEvent)
+    byte Throttle, byte Brake, sbyte Pan, sbyte Tilt, uint Buttons, byte CenterEvent, byte ArmEvent, CabKeys Keys=default)
 {
     public static bool TryRead(ReadOnlySpan<byte> b, out InputFrame frame)
     {
         frame = default;
-        if (b.Length != Wire.Length || b[0] != 0x51 || b[1] > 1) return false;
+        if (b.Length != Wire.Length || b[0] != 0x51 || !CabKeys.TryDecode(b[1],out var keys)) return false;
         frame = new(
             BinaryPrimitives.ReadUInt16LittleEndian(b[2..]),
-            BinaryPrimitives.ReadUInt32LittleEndian(b[4..]), b[1] == 1,
+            BinaryPrimitives.ReadUInt32LittleEndian(b[4..]), (b[1]&1)!=0,
             BinaryPrimitives.ReadInt16LittleEndian(b[8..]), b[10], b[11],
             unchecked((sbyte)b[12]), unchecked((sbyte)b[13]),
-            BinaryPrimitives.ReadUInt32LittleEndian(b[14..]), b[18], b[19]);
+            BinaryPrimitives.ReadUInt32LittleEndian(b[14..]), b[18], b[19],keys);
         return true;
     }
 
-    public bool IsNeutral => Steering == 0 && Throttle == 0 && Brake == 0 && Pan == 0 && Tilt == 0 && Buttons == 0;
+    public bool IsNeutral => Steering == 0 && Throttle == 0 && Brake == 0 && Pan == 0 && Tilt == 0 && Buttons == 0 && Keys==default;
 }
 
 // X, Y, Z and Rx, Ry. Reserved button 32 resets the in-cab view.
