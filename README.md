@@ -1,16 +1,66 @@
-# ETS2 iPhone Wheel
+# 掌舵 · ETS2 iPhone Wheel
 
-使用 iPhone 体感转向控制 Windows 版《欧洲卡车模拟 2》。本项目独立开发，与 SCS Software、Apple 及 SteerWave 无隶属关系。
+[![iPhone](https://github.com/linziyangdaniel/ets2-iphone-wheel/actions/workflows/ios.yml/badge.svg)](https://github.com/linziyangdaniel/ets2-iphone-wheel/actions/workflows/ios.yml)
+[![Windows](https://github.com/linziyangdaniel/ets2-iphone-wheel/actions/workflows/windows.yml/badge.svg)](https://github.com/linziyangdaniel/ets2-iphone-wheel/actions/workflows/windows.yml)
 
-项目处于开发阶段。Windows 控制端使用 vJoy，遥测插件使用 [SCS SDK](https://modding.scssoft.com/wiki/Documentation/Engine/SDK/Telemetry) 1.17。iPhone 客户端使用 SwiftUI 和 Core Motion，安装包由使用者自行签名。
+横握 iPhone 像方向盘一样转动，控制 Windows 版《欧洲卡车模拟 2》。左手刹车，右手油门，在仪表上滑动即可环视驾驶室。Wi-Fi 和低功耗蓝牙均可独立传输操作与车辆数据。
 
-## 本地验证
+## 下载安装
 
-在安装 .NET 10 SDK、Visual Studio C++ 桌面工具和 Windows SDK 的 64 位 Windows 上运行以下命令。
+登录 GitHub，在下表相应工作流中打开最近一次**成功**的 main 构建，从页面底部的 **Artifacts** 下载。两端请使用同一版本对应的构建。
+
+| 设备 | 下载入口 | 解压后使用 |
+| --- | --- | --- |
+| iPhone（iOS 17 或更高） | [iPhone 构建](https://github.com/linziyangdaniel/ets2-iphone-wheel/actions/workflows/ios.yml) → `Wheel-iPhone-unsigned` | 将 `Wheel-unsigned.ipa` 交给自己的签名工具签名并安装。 |
+| Windows 10 2004 或更高（x64） | [Windows 构建](https://github.com/linziyangdaniel/ets2-iphone-wheel/actions/workflows/windows.yml) → `Wheel-Windows-x64` | 完整解压，打开 `receiver\WheelRelay.exe`。配套 DLL 位于 `plugin` 目录。 |
+
+GitHub 构建产物保留 14 天。过期后，有权限的仓库成员可以在对应工作流中点击 **Run workflow** 重新生成。真机 IPA 不含个人签名或描述文件，构建无需上传 Apple 账号、私钥或证书。
+
+## 第一次开车
+
+1. 安装 [vJoy 2.2.2.0](https://github.com/BrunnerInnovation/vJoy/releases/tag/v2.2.2.0)。设备 1 需要 X、Y、Z、Rx、Ry 和至少 32 个按钮。打开接收器，点「启用 vJoy」。
+2. 退出游戏，点「安装遥测插件」并选择 `bin\win_x64\eurotrucks2.exe`。插件负责仪表和路感，基本操控可单独使用。
+3. **Wi-Fi** 下，在电脑选择网卡，手机点「连接电脑」扫码。**蓝牙** 下，在手机开始广播，电脑搜索并连接，在两端核对系统配对请求。两种方式任选其一。
+4. 横握手机，屏幕朝向自己，点「校准并开始」。先观察接收器上的转向和踏板。游戏中绑定 X 转向、Y 油门、Z 刹车、Rx 水平环视、Ry 垂直环视，以及按钮 32 驾驶室向前看。
+5. 在游戏中绑定需要的快捷键。详细步骤、完整按钮编号及常见问题见 **[中文安装和绑定指南](docs/Windows.md)**。
+
+## 手机操控
+
+- **体感转向**使用 Core Motion 的融合姿态，支持两种横屏方向。校准时锁定界面方向，单侧打满角度、死区、平滑和反向均可调。
+- **踏板**可选线性滑动或按住全踩。刹车、油门、快捷键和环视支持多指操作，松手释放。
+- **视角**支持松手保持、松手平滑回正及双击回正。自动回正优先使用遥测头部角度，没有读数时按滑动量估算。两种模式均需绑定按钮 32。
+- **布局**默认显示 14 个常用键，可再启用 17 个按键，支持拖动、缩放、改名、隐藏和重映射。布局与设置保存在手机上。
+- **仪表与触感**显示车速、挡位、转向灯及车辆状态。按键、回正、连接、断开、换挡、颠簸、冲击可分别开关、试振和调整强度。后两项根据悬挂及加速度估算。iOS 26 使用系统 Liquid Glass 控件，iOS 17 至 18 使用系统材质。
+- **停止控制**可点手机「暂停」或电脑「停止控制」。连续 300 毫秒未收到有效控制时，接收器释放全部按钮和踏板，方向与视角轴回中。断线后需重新校准。请在游戏中停车后再切换应用。
+
+## 连接与隐私
+
+Wi-Fi 使用局域网 UDP 42730，每次开启监听随机生成配对密钥，消息有 HMAC-SHA256 校验，内容未加密。请只在可信网络使用，不要公开二维码或配对码。蓝牙使用系统加密的 GATT 通道，无需接入局域网。相机仅用于在手机上读取配对二维码。程序不需要账号或云端转发。
+
+接收器不会自动改写存档、游戏按键或防火墙。只有在用户选择游戏程序并确认后才会复制遥测插件。有关控制帧、握手、仪表和断线保护见 [通信协议](docs/Protocol.md)。
+
+## 开发和验证
+
+**Windows** 需要 PowerShell 7、.NET 10 SDK、Visual Studio C++ 桌面生成工具及 Windows SDK。在项目根目录执行以下命令。
 
 ```powershell
-dotnet run --project windows/Tests
+dotnet run -c Release --project windows/Tests
+dotnet run -c Release --project windows/Integration
 ./scripts/plugin.ps1 -Test
+./scripts/windows.ps1 -Zip
 ```
 
-测试使用模拟输入，无需启动游戏。构建插件会从 SCS 官网下载并校验 SDK，将 SDK 许可与 DLL 一并放在 `artifacts/plugin`。
+集成测试通过本机回环 UDP 和独立共享内存验证控制、遥测、超时和急停，使用模拟输出设备。插件测试直接加载生成的 x64 DLL 并模拟 SCS 回调。打包脚本会检查接收器能否启动，输出 `artifacts/Wheel-Windows-x64.zip`。
+
+**macOS** 需要 Xcode 26、iOS 26 模拟器、XcodeGen 和 Python 3。在项目根目录执行以下命令。
+
+```bash
+swift test --package-path ios
+bash scripts/ios.sh
+```
+
+脚本检查真机平台、arm64、资源、描述文件和 IPA 完整性，并在 iPhone 模拟器中测试主要界面。模拟器的临时签名仅用于测试，真机包仍需自行签名。自动化测试无法验证手持转向的实际手感、蓝牙无线链路、手机振动或真实游戏中的键位响应。
+
+## 依赖
+
+二维码由 [QRCoder](https://github.com/Shane32/QRCoder) 生成。插件构建脚本从 SCS 官网获取并校验 [Telemetry SDK 1.17](https://modding.scssoft.com/wiki/Documentation/Engine/SDK/Telemetry)，许可随 DLL 分发。vJoy 由用户单独安装。项目独立开发，与 Apple、SCS Software 和 SteerWave 无隶属关系。
