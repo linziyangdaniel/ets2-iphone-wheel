@@ -12,7 +12,7 @@ plutil -lint "$APP/Info.plist"
 test ! -e "$APP/embedded.mobileprovision"
 test ! -e "$APP/_CodeSignature"
 test -f "$APP/Assets.car"
-xcrun lipo -verify_arch arm64 "$APP/Wheel"
+xcrun lipo "$APP/Wheel" -verify_arch arm64
 xcrun vtool -show-build "$APP/Wheel" | grep -Ei 'platform[[:space:]]+IOS[[:space:]]*$'
 mkdir "$BUILD/Payload"
 ditto "$APP" "$BUILD/Payload/Wheel.app"

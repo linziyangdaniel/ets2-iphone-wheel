@@ -37,10 +37,14 @@ struct LookMotion {
     private var returnAt: Double?
     private var travelX = 0.0, travelY = 0.0
     private var lastStep = 0.0
+    private var hadHeadData = false
+    private var horizontalPolarity = 1.0, verticalPolarity = 1.0
     private(set) var isDragging = false
 
     mutating func begin(at time: Double) {
         returnAt = nil; isDragging = true; lastMove = time; x = 0; y = 0
+        hadHeadData = false
+        horizontalPolarity = 1; verticalPolarity = 1
     }
     mutating func drag(dx: Double, dy: Double, at time: Double, sensitivity: Double) {
         guard isDragging else { return }
@@ -63,8 +67,21 @@ struct LookMotion {
         guard let start = returnAt, time >= start else { return false }
         let dt = (time-lastStep).clamped(0.001,0.045)
         lastStep = time
-        let horizontal = (dashboard?.yaw).map { $0/120 } ?? travelX
-        let vertical = (dashboard?.pitch).map { $0/120 } ?? travelY
+        var horizontal=travelX, vertical=travelY
+        if let yaw=dashboard?.yaw, let pitch=dashboard?.pitch {
+            if !hadHeadData {
+                // The user may invert either camera axis in the game or on the phone.
+                if abs(travelX)>0.015 && yaw*travelX<0 { horizontalPolarity = -1 }
+                if abs(travelY)>0.015 && pitch*travelY<0 { verticalPolarity = -1 }
+                hadHeadData=true
+            }
+            horizontal = yaw/120*horizontalPolarity
+            vertical = pitch/120*verticalPolarity
+        } else if hadHeadData {
+            // Never continue driving the camera with a stale head orientation.
+            self = LookMotion()
+            return true
+        }
         if time-start > 1.35 || (abs(horizontal)<0.025 && abs(vertical)<0.025) {
             self = LookMotion()
             return true
@@ -72,6 +89,19 @@ struct LookMotion {
         x = (-horizontal*5.0).clamped(-1,1)
         y = (-vertical*5.0).clamped(-1,1)
         travelX += x*dt; travelY += y*dt
+        return false
+    }
+}
+
+struct CenterGesture {
+    private var lastTime = -1.0, lastX = 0.0, lastY = 0.0
+    mutating func released(x:Double,y:Double,at now:Double,tapped:Bool) -> Bool {
+        guard tapped else {lastTime = -1; return false}
+        if lastTime >= 0, now >= lastTime, now-lastTime < 0.34, hypot(x-lastX,y-lastY)<50 {
+            lastTime = -1
+            return true
+        }
+        lastTime=now; lastX=x; lastY=y
         return false
     }
 }

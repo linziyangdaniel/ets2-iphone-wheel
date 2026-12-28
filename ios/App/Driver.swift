@@ -37,7 +37,7 @@ final class Driver: ObservableObject {
     private var buttons = Buttons()
     private var angle: Double?
     private var latestMotion = 0.0, lastTick = 0.0, lastAck = 0.0, lastSend = 0.0, armAt = 0.0
-    private var lastTap = -1.0, lastTapPoint = CGPoint.zero
+    private var centerGesture = CenterGesture()
     private var time: Double { ProcessInfo.processInfo.systemUptime }
     var connected: Bool { dash?.linked == true }
     var live: Bool { connected && dash?.live == true }
@@ -163,7 +163,7 @@ final class Driver: ObservableObject {
     }
     private func clearInputs() {
         state.steering=0; state.brake=0; state.gas=0; state.pan=0; state.tilt=0; state.buttons=0
-        look=LookMotion(); buttons=Buttons(); lastTap = -1
+        look=LookMotion(); buttons=Buttons(); centerGesture=CenterGesture()
     }
     func disarm() {
         let wasDriving = active || arming
@@ -222,9 +222,9 @@ final class Driver: ObservableObject {
     func lookEnd(_ position:CGPoint, tapped:Bool) {
         guard canControl else {return}
         look.finish(at:time,autoCenter:settings.autoCenter && !tapped)
-        if tapped && time-lastTap<0.34 && hypot(position.x-lastTapPoint.x,position.y-lastTapPoint.y)<50 {
-            centerView(); lastTap = -1
-        } else { lastTap=tapped ? time : -1; lastTapPoint=position }
+        if centerGesture.released(x:Double(position.x),y:Double(position.y),at:time,tapped:tapped) {
+            centerView()
+        }
     }
     private func centerView() {
         look = LookMotion()

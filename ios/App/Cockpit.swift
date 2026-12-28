@@ -122,7 +122,8 @@ private struct KeyView: View {
         ZStack {
             VStack(spacing:1) {
                 Image(systemName:slot.key.symbol).font(.system(size:min(22,height*0.38),weight:.semibold))
-                Text(slot.key.rawValue).font(.system(size:min(13,height*0.24),weight:.medium)).lineLimit(1)
+                Text(slot.title).font(.system(size:min(13,height*0.24),weight:.medium)).lineLimit(1).minimumScaleFactor(0.65)
+                    .frame(maxWidth:max(1,width*0.83))
             }.foregroundStyle(lit || pressed ? color:Color.white)
         }
         .frame(width:width,height:height)
@@ -147,7 +148,7 @@ private struct KeyView: View {
                         }
                         .onEnded {_ in origin=nil})
             } else if driver.canControl {
-                FingerSurface(label:slot.key.rawValue,start:{_,_ in
+                FingerSurface(label:slot.title,start:{_,_ in
                     pressed=true
                     driver.press(slot.key,down:true)
                 },end:{_,_ in

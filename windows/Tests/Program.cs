@@ -8,8 +8,9 @@ static void Check(bool test, string name)
 var f = Convert.FromHexString("5101FEFF7856341200C080FF7F81341200000603");
 Check(InputFrame.TryRead(f,out var a) && a == new InputFrame(65534,0x12345678,true,-16384,128,255,127,-127,0x1234,6,3), "control bytes shared with Swift");
 Check(!InputFrame.TryRead(f.AsSpan(1),out _) && !InputFrame.TryRead(new byte[20],out _),"bad frames");
-byte[] key = "1234567890abcdef"u8.ToArray();
+byte[] key = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
 var signed = Wire.Sign(f,key);
+Check(Convert.ToHexString(signed.AsSpan(20))=="44491E45A299917B14D6698277FE089186AE1622AB748ABE79EE25AA340D2CF8","authenticated packet shared with Swift");
 Check(Wire.Authenticate(signed,key),"pairing authentication");
 signed[5] ^= 0x80;
 Check(!Wire.Authenticate(signed,key) && !Wire.Authenticate(f,key),"corrupt or unsigned data");

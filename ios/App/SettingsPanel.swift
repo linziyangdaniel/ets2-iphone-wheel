@@ -6,7 +6,7 @@ struct EditorBar: View {
         HStack(spacing:10) {
             Label("编辑布局",systemImage:"hand.draw").font(.subheadline.weight(.semibold))
             Spacer()
-            Button("按键列表 · \(driver.settings.slots[driver.selected].key.rawValue)") {
+            Button("按键列表 · \(driver.settings.slots[driver.selected].title)") {
                 driver.panel = .layout
             }.glassButton().accessibilityIdentifier("edit-slots")
             Button("完成") {driver.editing = false}.glassButton().tint(.sea).accessibilityIdentifier("finish-layout")
@@ -25,8 +25,15 @@ struct SlotPanel: View {
                     Picker("目标按键",selection:$driver.selected) {
                         ForEach(driver.settings.slots.indices,id:\.self) { i in
                             let item=driver.settings.slots[i]
-                            Text(item.key.rawValue + (item.visible ? "" : " · 已隐藏")).tag(i)
+                            Text(item.title + (item.visible ? "" : " · 已隐藏")).tag(i)
                         }
+                    }
+                    let name=Binding<String>(get:{driver.settings.slots[driver.selected].customName ?? ""},set:{
+                        driver.settings.slots[driver.selected].customName=$0.isEmpty ? nil : String($0.prefix(6))
+                    })
+                    LabeledContent("自定义名称") {
+                        TextField(driver.settings.slots[driver.selected].key.rawValue,text:name)
+                            .multilineTextAlignment(.trailing).autocorrectionDisabled()
                     }
                     Toggle("显示在驾驶页",isOn:$driver.settings.slots[driver.selected].visible)
                     Adjust(label:"按键大小",value:$driver.settings.slots[driver.selected].size,
@@ -40,7 +47,7 @@ struct SlotPanel: View {
                     }
                     let selected=driver.settings.slots[driver.selected]
                     if let other=driver.settings.slots.first(where:{$0.key != selected.key && $0.number == selected.number && $0.visible}) {
-                        Text("与「\(other.key.rawValue)」共用按钮 \(selected.number)").foregroundStyle(Color.amber)
+                        Text("与「\(other.title)」共用按钮 \(selected.number)").foregroundStyle(Color.amber)
                     }
                 } header: { Text("游戏映射") } footer: {
                     Text("在欧卡按键设置中绑定同一个按钮编号。32 号专用于视角朝前。关闭本页可继续拖动按键。")
@@ -51,7 +58,7 @@ struct SlotPanel: View {
                         let slot=Slot.originals[i]
                         driver.settings.slots[i].x=slot.x
                         driver.settings.slots[i].y=slot.y
-                        driver.settings.slots[i].size=1
+                        driver.settings.slots[i].size=slot.size
                         driver.settings.slots[i].visible=true
                     }
                     Button("恢复全部布局和映射",role:.destructive){reset=true}
@@ -169,7 +176,7 @@ struct SettingsPanel: View {
                     dismiss()
                 } label:{
                     HStack {
-                        Label(slot.key.rawValue,systemImage:slot.key.symbol)
+                        Label(slot.title,systemImage:slot.key.symbol)
                         Spacer()
                         Text((slot.visible ? "" : "已隐藏 · ")+"按钮 \(slot.number)").foregroundStyle(.secondary)
                     }

@@ -27,6 +27,28 @@ final class WheelLogicTests: XCTestCase {
         o.slots[0].number=32
         XCTAssertEqual(Options.restored(from:try JSONEncoder().encode(o)),Options())
     }
+    func testAllVJoySlotsAndLegacyLayout() throws {
+        var old=Options()
+        old.slots=Array(old.slots.prefix(14))
+        old.slots[0].y=0.25
+        old.smoothing=0.075
+        var new=Options.restored(from:try JSONEncoder().encode(old))
+        XCTAssertEqual(new.slots.map(\.number),Array(1...31))
+        XCTAssertEqual(new.slots.filter(\.visible),old.slots)
+        XCTAssertEqual(new.smoothing,0.075)
+        var keys=Buttons()
+        keys.press(.windowUp,at:1)
+        XCTAssertEqual(keys.mask(new.slots,at:2),0)
+        new.slots[30].visible=true
+        new.slots[30].customName="抬桥"
+        XCTAssertEqual(keys.mask(new.slots,at:2),UInt32(1)<<30)
+        XCTAssertEqual(Options.restored(from:try JSONEncoder().encode(new)).slots[30].title,"抬桥")
+        for i in new.slots.indices {
+            keys.press(new.slots[i].key,at:3)
+            new.slots[i].visible=true
+        }
+        XCTAssertEqual(keys.mask(new.slots,at:4),0x7fffffff)
+    }
     func testSharedWireFormat() throws {
         let packet = Controls(sequence: 65534,session: 0x12345678,driving: true,
             steering: -0.5,gas: 0.5,brake: 1,pan: 1,tilt: -1,buttons: 0x1234,centerEvent: 6,armEvent: 3)
@@ -40,6 +62,8 @@ final class WheelLogicTests: XCTestCase {
     }
     func testPairing() throws {
         let p = try XCTUnwrap(Pairing(qr:"ETS2W1|192.168.1.2|00112233445566778899AABBCCDDEEFF"))
+        let shared = try XCTUnwrap(Data(hex:"5101FEFF7856341200C080FF7F81341200000603"))
+        XCTAssertEqual(p.signed(shared).suffix(32),Data(hex:"44491E45A299917B14D6698277FE089186AE1622AB748ABE79EE25AA340D2CF8"))
         XCTAssertNil(Pairing(qr:"ETS2W1|bad|0000"))
         var d = p.signed(Controls().encoded())
         XCTAssertEqual(p.verified(d),Controls().encoded())
@@ -76,5 +100,29 @@ final class WheelLogicTests: XCTestCase {
         look.finish(at:5.1,autoCenter:true)
         look.begin(at:5.2)
         XCTAssertFalse(look.step(8,dashboard:nil))
+    }
+    func testCameraFeedbackAndInterruptedReturn() throws {
+        let dash=try XCTUnwrap(Dashboard(Data(hex:"52130500785634128403090300000000B80B50FB")!))
+        var look=LookMotion()
+        look.begin(at:0)
+        look.drag(dx:-22,dy:12,at:0.05,sensitivity:1)
+        look.finish(at:0.07,autoCenter:true)
+        XCTAssertFalse(look.step(0.18,dashboard:dash))
+        XCTAssertGreaterThan(look.x,0)
+        XCTAssertLessThan(look.y,0)
+        XCTAssertTrue(look.step(0.21,dashboard:nil))
+        XCTAssertEqual(look.x,0)
+        XCTAssertEqual(look.y,0)
+        XCTAssertFalse(look.step(0.25,dashboard:dash))
+    }
+    func testDoubleTapDoesNotConfuseDragsOrDistantTaps() {
+        var gesture=CenterGesture()
+        XCTAssertFalse(gesture.released(x:3,y:50,at:1,tapped:true))
+        XCTAssertFalse(gesture.released(x:90,y:40,at:1.1,tapped:true))
+        XCTAssertFalse(gesture.released(x:94,y:44,at:1.2,tapped:false))
+        XCTAssertFalse(gesture.released(x:93,y:55,at:1.3,tapped:true))
+        XCTAssertFalse(gesture.released(x:93,y:55,at:2,tapped:true))
+        XCTAssertTrue(gesture.released(x:100,y:48,at:2.18,tapped:true))
+        XCTAssertFalse(gesture.released(x:101,y:48,at:2.29,tapped:true))
     }
 }

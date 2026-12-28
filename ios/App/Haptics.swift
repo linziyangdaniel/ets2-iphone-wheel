@@ -17,11 +17,16 @@ enum Feeling: String, CaseIterable, Identifiable, Codable {
 }
 
 final class Feedback {
+    private let queue=DispatchQueue(label:"wheel.feedback",qos:.userInitiated)
     private var engine: CHHapticEngine?
     private var last: [Feeling:TimeInterval] = [:]
     static var supported: Bool { CHHapticEngine.capabilitiesForHardware().supportsHaptics }
     func play(_ type: Feeling, level: Double, scale: Double = 1) {
         guard Self.supported, level > 0, scale > 0 else {return}
+        // Core Haptics may cold-start its server. Keep the 60 Hz control loop independent.
+        queue.async { [weak self] in self?.perform(type,level:level,scale:scale) }
+    }
+    private func perform(_ type: Feeling, level: Double, scale: Double) {
         let now = ProcessInfo.processInfo.systemUptime
         guard now-(last[type] ?? 0) > (type == .bump ? 0.13 : 0.055) else {return}
         last[type] = now
@@ -52,5 +57,10 @@ final class Feedback {
             try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
         } catch { self.engine = nil }
     }
-    func quiet() { engine?.stop(); engine = nil }
+    func quiet() {
+        queue.async { [weak self] in
+            self?.engine?.stop()
+            self?.engine=nil
+        }
+    }
 }
