@@ -16,6 +16,8 @@
 
 GitHub 构建产物保留 14 天。过期后，有权限的仓库成员可以在对应工作流中点击 **Run workflow** 重新生成。真机 IPA 不含个人签名或描述文件，构建无需上传 Apple 账号、私钥或证书。
 
+要等待某次公开构建，在 PowerShell 7 中运行 `./tools/Wait-GitHubRun.ps1 -RunId 构建编号`。编号取自构建页面网址 `/actions/runs/` 后的数字。脚本在前台运行，只报告状态变化，收到最终结果后退出。成功返回 0，构建失败或取消返回 1，等待超时返回 2。默认等待上限为 180 分钟，可用 `-TimeoutMinutes` 调整。
+
 ## 第一次开车
 
 1. 安装 [vJoy 2.2.2.0](https://github.com/BrunnerInnovation/vJoy/releases/tag/v2.2.2.0)。设备 1 需要 X、Y、Z、Rx、Ry 和至少 32 个按钮。打开接收器，点「启用 vJoy」。
