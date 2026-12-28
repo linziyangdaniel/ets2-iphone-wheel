@@ -8,18 +8,19 @@
 #include "scssdk_telemetry.h"
 
 struct Subscription { scs_telemetry_channel_callback_t callback; scs_context_t context; };
-std::map<std::string,Subscription> fields;
+std::map<std::pair<std::string,scs_u32_t>,Subscription> fields;
 std::map<scs_event_t,scs_telemetry_event_callback_t> events;
 SCSAPI_RESULT onEvent(scs_event_t event, scs_telemetry_event_callback_t fn, scs_context_t) {
     events[event]=fn; return SCS_RESULT_ok;
 }
-SCSAPI_RESULT onField(scs_string_t name, scs_u32_t, scs_value_type_t, scs_u32_t,
+SCSAPI_RESULT onField(scs_string_t name, scs_u32_t index, scs_value_type_t, scs_u32_t flags,
                       scs_telemetry_channel_callback_t fn, scs_context_t ctx) {
-    fields[name]={fn,ctx}; return SCS_RESULT_ok;
+    assert(flags & SCS_TELEMETRY_CHANNEL_FLAG_no_value);
+    fields[{name,index}]={fn,ctx}; return SCS_RESULT_ok;
 }
-void emit(const char* name, const scs_value_t* v) {
-    auto sub=fields.at(name);
-    sub.callback(name,SCS_U32_NIL,v,sub.context);
+void emit(const char* name, const scs_value_t* v, scs_u32_t index=SCS_U32_NIL) {
+    auto sub=fields.at({name,index});
+    sub.callback(name,index,v,sub.context);
 }
 void fire(scs_event_t id){events.at(id)(id,nullptr,nullptr);}
 int main() {
@@ -48,6 +49,23 @@ int main() {
     assert(*reinterpret_cast<const float*>(buf+20)==25);
     assert(*reinterpret_cast<const float*>(buf+32)==90);
     assert(*reinterpret_cast<const int*>(buf+24)==-1);
+    v.value_float.value=.06f; emit("truck.wheel.suspension.deflection",&v,0);
+    v.value_float.value=.04f; emit("truck.wheel.suspension.deflection",&v,1);
+    v.value_fvector.x=12; v.value_fvector.y=-3; v.value_fvector.z=7;
+    emit("truck.local.acceleration.linear",&v);
+    v.value_bool.value=1; emit("truck.hazard.warning",&v);
+    emit("truck.brake.parking",&v);
+    v.value_float.value=19.5f; emit("truck.cruise_control",&v);
+    fire(SCS_TELEMETRY_EVENT_frame_end);
+    assert((buf[16]&63)==63 && buf[28]==0x55);
+    assert(*reinterpret_cast<const float*>(buf+40)==12);
+    assert(*reinterpret_cast<const float*>(buf+44)==-3);
+    assert(*reinterpret_cast<const float*>(buf+48)==7);
+    assert(*reinterpret_cast<const float*>(buf+52)==.06f);
+    assert(*reinterpret_cast<const float*>(buf+56)==.04f);
+    emit("truck.cruise_control",nullptr);
+    emit("truck.hazard.warning",nullptr);
+    emit("truck.brake.parking",nullptr);
     emit("truck.light.lblinker",nullptr);
     fire(SCS_TELEMETRY_EVENT_paused);
     assert(buf[60]==1 && buf[28]==0);

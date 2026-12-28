@@ -7,7 +7,7 @@ using Wheel.Core;
 
 namespace WheelRelay;
 
-sealed record Nearby(ulong Address, string Name)
+sealed record Nearby(ulong Address, BluetoothAddressType AddressType, string Name)
 {
     public override string ToString() => $"{Name} · {Address & 0xffff:X4}";
 }
@@ -52,7 +52,8 @@ sealed class BluetoothLink : IDisposable
     {
         string name=data.Advertisement.LocalName;
         if(!cancel.IsCancellationRequested)
-            found(new(data.BluetoothAddress,string.IsNullOrEmpty(name) ? "掌舵 iPhone" : name));
+            found(new(data.BluetoothAddress,data.BluetoothAddressType,
+                string.IsNullOrEmpty(name) ? "掌舵 iPhone" : name));
     }
     void WatcherStopped(BluetoothLEAdvertisementWatcher sender,BluetoothLEAdvertisementWatcherStoppedEventArgs args)
     {
@@ -64,7 +65,9 @@ sealed class BluetoothLink : IDisposable
         watcher.Stop();
         peer="BLE · "+target.Name;
         status("正在连接，请核对两端的蓝牙配对请求…");
-        var phone=await BluetoothLEDevice.FromBluetoothAddressAsync(target.Address);
+        var phone=target.AddressType==BluetoothAddressType.Unspecified
+            ? await BluetoothLEDevice.FromBluetoothAddressAsync(target.Address)
+            : await BluetoothLEDevice.FromBluetoothAddressAsync(target.Address,target.AddressType);
         if (phone==null) throw new InvalidOperationException("未找到手机，请重新搜索。");
         if(cancel.IsCancellationRequested) {phone.Dispose();return;}
         device=phone;
@@ -93,13 +96,14 @@ sealed class BluetoothLink : IDisposable
             throw new InvalidOperationException($"蓝牙订阅失败 · {subscribed}，请核对系统配对。");
         connected=true;
         device.ConnectionStatusChanged+=OnStatus;
-        status("已订阅 · 请在 iPhone 确认控制");
+        status("蓝牙服务已连接 · 请在 iPhone 校准并开始");
         _=SendDashboard(feedback);
     }
     private async Task SendDashboard(GattCharacteristic characteristic)
     {
         try
         {
+            int failures=0;
             while (!cancel.IsCancellationRequested)
             {
                 using var writer=new DataWriter();
@@ -107,7 +111,10 @@ sealed class BluetoothLink : IDisposable
                 writer.WriteBytes(reply);
                 var result=await characteristic.WriteValueAsync(writer.DetachBuffer(),GattWriteOption.WriteWithResponse);
                 if (result!=GattCommunicationStatus.Success)
-                    throw new InvalidOperationException("蓝牙回传中断 · "+result);
+                {
+                    if (++failures>=3) throw new InvalidOperationException("蓝牙回传中断 · "+result);
+                }
+                else failures=0;
                 await Task.Delay(45,cancel);
             }
         }
