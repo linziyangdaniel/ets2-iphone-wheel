@@ -2,7 +2,7 @@ name: Windows
 on:
   push:
     branches: [main]
-    paths: ['windows/**', 'native/**', 'scripts/**', '.github/workflows/windows.yml', 'docs/**']
+    paths: ['windows/**', 'native/**', 'scripts/*.ps1', '.github/workflows/windows.yml', 'docs/**']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -24,15 +24,13 @@ jobs:
       - name: Build and load the SCS plugin with simulated channels
         run: ./scripts/plugin.ps1 -Test
       - name: Package Windows receiver
-        if: hashFiles('windows/Relay/App.xaml') != ''
         run: dotnet publish windows/Relay -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o artifacts/receiver
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: Wheel-Windows-x64
           path: |
-            artifacts/plugin/
-            artifacts/receiver/
+            artifacts/
             docs/Windows.md
           if-no-files-found: error
           retention-days: 14

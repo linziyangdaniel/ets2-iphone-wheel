@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="back" x2=".78" y2="1"><stop stop-color="#114451"/><stop offset=".55" stop-color="#0b222d"/><stop offset="1" stop-color="#06101a"/></linearGradient>
+    <linearGradient id="metal" x1=".3" y1="0" x2=".65" y2="1"><stop stop-color="#edfffe"/><stop offset=".4" stop-color="#a3faea"/><stop offset="1" stop-color="#37c6c5"/></linearGradient>
+    <linearGradient id="accent" x2=".4" y2="1"><stop stop-color="#fff7ba"/><stop offset="1" stop-color="#ffae4d"/></linearGradient>
+  </defs>
+  <path fill="url(#back)" d="M0 0H1024V1024H0Z"/>
+  <g fill="none" stroke-linecap="round">
+    <circle cx="512" cy="528" r="335" stroke="#03161c" stroke-width="100"/>
+    <path d="M393 199A335 335 0 1 0 631 199" transform="translate(0 0)" stroke="url(#metal)" stroke-width="90"/>
+    <path d="M480 178 Q512 174 544 178" stroke="url(#accent)" stroke-width="89"/>
+    <path d="M209 462 Q510 392 815 462 M512 577V833" stroke="url(#metal)" stroke-width="78"/>
+  </g>
+  <path d="M281 473 Q409 494 471 678H553Q615 494 743 473L512 425Z" fill="url(#metal)"/>
+  <circle cx="512" cy="521" r="119" fill="url(#metal)"/>
+  <circle cx="512" cy="521" r="81" fill="#0c2a35"/>
+  <path d="M463 551L512 475L561 551L512 530Z" fill="url(#accent)"/>
+</svg>

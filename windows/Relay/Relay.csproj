@@ -14,6 +14,8 @@
     <Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Wheel.ico" />
+    <Resource Include="../../design/Wheel.png" Link="Brand.png" />
     <ProjectReference Include="../Wheel.Core/Wheel.Core.csproj" />
     <PackageReference Include="QRCoder" Version="1.7.0" />
   </ItemGroup>
