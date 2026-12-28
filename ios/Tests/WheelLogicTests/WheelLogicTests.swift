@@ -2,6 +2,31 @@ import XCTest
 @testable import WheelLogic
 
 final class WheelLogicTests: XCTestCase {
+    func testPedalAndShortButtonPress() {
+        XCTAssertEqual(Pedal.amount(0.7,pressed:true,digital:true),1)
+        XCTAssertEqual(Pedal.amount(0.7,pressed:true,digital:false),0.3,accuracy:0.0001)
+        XCTAssertEqual(Pedal.amount(-1,pressed:false,digital:true),0)
+        var button=Buttons()
+        button.press(.right,at:10)
+        button.release(.right)
+        XCTAssertEqual(button.mask(Slot.originals,at:10.04),64)
+        XCTAssertEqual(button.mask(Slot.originals,at:10.14),0)
+        button.press(.horn,at:12)
+        XCTAssertNotEqual(button.mask(Slot.originals,at:14),0)
+        button.release(.horn)
+        XCTAssertEqual(button.mask(Slot.originals,at:14.001),0)
+    }
+    func testLayoutAndFeedbackPersistence() throws {
+        var o=Options()
+        o.slots[2].x=0.4
+        o.slots[1].number=31
+        o.slots[5].visible=false
+        o.disabled.insert("换挡")
+        o.levels["路面颠簸"]=0.8
+        XCTAssertEqual(Options.restored(from:try JSONEncoder().encode(o)),o)
+        o.slots[0].number=32
+        XCTAssertEqual(Options.restored(from:try JSONEncoder().encode(o)),Options())
+    }
     func testSharedWireFormat() throws {
         let packet = Controls(sequence: 65534,session: 0x12345678,driving: true,
             steering: -0.5,gas: 0.5,brake: 1,pan: 1,tilt: -1,buttons: 0x1234,centerEvent: 6,armEvent: 3)

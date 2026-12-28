@@ -61,8 +61,9 @@ struct Dashboard: Equatable {
         gear = Int(Int8(bitPattern: b[10]))
         lamps = b[11]
         bump = b[12]; impact = b[13]; bumpID = b[14]; impactID = b[15]
-        yaw = live ? angle(16) : nil
-        pitch = live ? angle(18) : nil
+        let telemetryLive = (b[1] & 2) != 0
+        yaw = telemetryLive ? angle(16) : nil
+        pitch = telemetryLive ? angle(18) : nil
     }
 }
 
