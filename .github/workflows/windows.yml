@@ -1,0 +1,38 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', 'native/**', 'scripts/**', '.github/workflows/windows.yml', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Exercise control frames and timeouts
+        run: dotnet run -c Release --project windows/Tests
+      - name: Build and load the SCS plugin with simulated channels
+        run: ./scripts/plugin.ps1 -Test
+      - name: Package Windows receiver
+        if: hashFiles('windows/Relay/App.xaml') != ''
+        run: dotnet publish windows/Relay -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o artifacts/receiver
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: Wheel-Windows-x64
+          path: |
+            artifacts/plugin/
+            artifacts/receiver/
+            docs/Windows.md
+          if-no-files-found: error
+          retention-days: 14
