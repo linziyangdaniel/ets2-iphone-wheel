@@ -17,11 +17,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$endpoint = "https://api.github.com/repos/$Repository/actions/runs/$RunId"
+$endpoint = "https://api.github.com/repos/$Repository/actions/runs/${RunId}?exclude_pull_requests=true"
 $link = "https://github.com/$Repository/actions/runs/$RunId"
 $headers = @{Accept='application/vnd.github+json'; 'User-Agent'='Wheel-CI-Waiter'; 'Cache-Control'='no-cache'}
 $elapsed = [Diagnostics.Stopwatch]::StartNew()
 $last = ''
+$state = ''
 $retries = 0
 function Get-HeaderSeconds($Response, [string] $Key) {
     $value = @($Response.Headers[$Key])[0]
@@ -34,6 +35,17 @@ function Write-RunChange([string] $Text) {
         $script:last = $Text
     }
 }
+function Get-RunDelay([long]$Now, $Remaining, $ResetAt, $RetryAfter, [double]$Baseline) {
+    # A public, anonymous API client shares a 60-request hourly budget with its IP.
+    # Leave room for other clients and spread requests across the whole reset window.
+    $seconds = $Baseline
+    if ($null -ne $Remaining -and $ResetAt -gt $Now) {
+        $usable = [Math]::Max(1.0, [double]$Remaining - 3.0)
+        $seconds = [Math]::Max($seconds, [Math]::Ceiling(($ResetAt-$Now+2)/$usable))
+    }
+    if ($RetryAfter) { $seconds = [Math]::Max($seconds, [double]$RetryAfter+1) }
+    return $seconds
+}
 
 Write-Host $link
 while ($elapsed.Elapsed.TotalMinutes -lt $TimeoutMinutes) {
@@ -44,7 +56,7 @@ while ($elapsed.Elapsed.TotalMinutes -lt $TimeoutMinutes) {
         if (++$retries -ge 6) { throw }
         Write-RunChange 'GitHub connection interrupted. Retrying with backoff.'
     }
-    $delay = 65
+    $delay = 75
     if (!$response) {
         $delay = [Math]::Min(120,5*[Math]::Pow(2,$retries))
     } else {
@@ -57,7 +69,11 @@ while ($elapsed.Elapsed.TotalMinutes -lt $TimeoutMinutes) {
             $run = $response.Content | ConvertFrom-Json
             if ($run.id -ne $RunId -or !$run.status) { throw "Unexpected response for $link" }
             $retries = 0
-            Write-RunChange "$($run.name) #$($run.run_number) · $($run.status) $($run.conclusion)"
+            $etag = @($response.Headers['ETag'])[0]
+            if ($etag) { $headers['If-None-Match'] = [string]$etag }
+            else { $headers.Remove('If-None-Match') }
+            $state = "$($run.name) #$($run.run_number) · $($run.status) $($run.conclusion)".TrimEnd()
+            Write-RunChange $state
             if ($run.status -eq 'completed') {
                 [pscustomobject]@{
                     repository = $Repository
@@ -70,7 +86,9 @@ while ($elapsed.Elapsed.TotalMinutes -lt $TimeoutMinutes) {
                 if ($run.conclusion -eq 'success') { exit 0 }
                 exit 1
             }
-            if ($run.status -eq 'in_progress') { $delay = 25 }
+        } elseif ($code -eq 304 -and $state) {
+            $retries = 0
+            Write-RunChange $state
         } elseif ($code -eq 429 -or ($code -eq 403 -and ($remaining -eq 0 -or $retryAfter))) {
             Write-RunChange 'GitHub asked the client to back off.'
             $delay = 90
@@ -81,12 +99,7 @@ while ($elapsed.Elapsed.TotalMinutes -lt $TimeoutMinutes) {
         } else {
             throw "GitHub HTTP $code. Check that the run exists in the public repository. $link"
         }
-        if ($remaining -eq 0 -and $reset -gt $now) {
-            $delay = [Math]::Max([long]$delay, $reset-$now+2)
-        } elseif ($null -ne $remaining -and $remaining -lt 12 -and $remaining -gt 0 -and $reset -gt $now) {
-            $delay = [Math]::Max([double]$delay, [Math]::Ceiling(($reset-$now)/$remaining))
-        }
-        if ($retryAfter) { $delay = [Math]::Max([long]$delay, $retryAfter+1) }
+        $delay = Get-RunDelay $now $remaining $reset $retryAfter $delay
     }
     $left = 60*$TimeoutMinutes-$elapsed.Elapsed.TotalSeconds
     if ($left -gt 0) { Start-Sleep -Seconds ([Math]::Min([double]$delay,[double]$left)) }
