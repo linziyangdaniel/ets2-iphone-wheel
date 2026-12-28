@@ -5,16 +5,33 @@ mkdir -p artifacts
 ROOT="$(pwd)"
 BUILD="$(mktemp -d)"
 xcodegen generate --spec ios/project.yml
-args=(-project ios/Wheel.xcodeproj -scheme Wheel -derivedDataPath "$BUILD/derived" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
-xcodebuild "${args[@]}" -configuration Debug -destination 'generic/platform=iOS Simulator' build
-xcodebuild "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" build
+args=(-project ios/Wheel.xcodeproj -scheme Wheel -derivedDataPath "$BUILD/derived")
+xcodebuild "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" build
 APP="$BUILD/derived/Build/Products/Release-iphoneos/Wheel.app"
 plutil -lint "$APP/Info.plist"
 test ! -e "$APP/embedded.mobileprovision"
+test ! -e "$APP/_CodeSignature"
+test -f "$APP/Assets.car"
 xcrun lipo -verify_arch arm64 "$APP/Wheel"
 xcrun vtool -show-build "$APP/Wheel" | grep -Ei 'platform[[:space:]]+IOS[[:space:]]*$'
 mkdir "$BUILD/Payload"
 ditto "$APP" "$BUILD/Payload/Wheel.app"
-cd "$BUILD"
-zip -qry "$ROOT/artifacts/Wheel-unsigned.ipa" Payload
+(cd "$BUILD" && zip -qry Wheel-unsigned.ipa Payload)
+cp "$BUILD/Wheel-unsigned.ipa" "$ROOT/artifacts/"
 unzip -tq "$ROOT/artifacts/Wheel-unsigned.ipa"
+(cd "$ROOT/artifacts" && shasum -a 256 Wheel-unsigned.ipa | tee Wheel-unsigned.sha256)
+
+# Device binaries above remain unsigned. Only the simulator's test runner uses ad-hoc signing.
+DEVICE="$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"]
+phones = [(runtime, d) for runtime, entries in devices.items() if ".iOS-26-" in runtime
+          for d in entries if d["name"].startswith("iPhone")]
+if not phones:
+    sys.exit("No iPhone with an iOS 26 runtime on this host")
+print(max(phones, key=lambda x:(x[0], "Pro" in x[1]["name"], x[1]["name"]))[1]["udid"])
+')"
+echo "UI tests on iPhone Simulator $DEVICE"
+xcodebuild "${args[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" \
+  -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test

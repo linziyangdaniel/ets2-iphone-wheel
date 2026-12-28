@@ -26,8 +26,24 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         SUPPORTS_MACCATALYST: NO
         SWIFT_EMIT_LOC_STRINGS: NO
+  WheelUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: Wheel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ets2.iphonewheel.uitests
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: Wheel
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Wheel:
     build:
       targets:
         Wheel: all
+    test:
+      targets:
+        - WheelUITests

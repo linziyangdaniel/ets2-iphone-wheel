@@ -8,8 +8,8 @@ struct EditorBar: View {
             Spacer()
             Button("按键列表 · \(driver.settings.slots[driver.selected].key.rawValue)") {
                 driver.panel = .layout
-            }.glassButton()
-            Button("完成") {driver.editing = false}.glassButton().tint(.sea)
+            }.glassButton().accessibilityIdentifier("edit-slots")
+            Button("完成") {driver.editing = false}.glassButton().tint(.sea).accessibilityIdentifier("finish-layout")
         }.frame(height:40)
     }
 }

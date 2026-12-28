@@ -8,14 +8,16 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios26-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Select Xcode with iOS 26 SDK
         run: |
           XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
@@ -24,14 +26,16 @@ jobs:
           xcodebuild -version
       - name: Test motion and protocol on Swift
         run: swift test --package-path ios
-      - name: Build iPhone and Simulator
+      - name: Build unsigned iPhone IPA and run simulator UI tests
         run: |
           command -v xcodegen || brew install xcodegen
           bash scripts/ios.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: Wheel-iPhone-unsigned
-          path: artifacts/*.ipa
+          path: |
+            artifacts/*.ipa
+            artifacts/*.sha256
           if-no-files-found: error
           retention-days: 14

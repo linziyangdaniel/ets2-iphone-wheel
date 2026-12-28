@@ -49,7 +49,7 @@ private struct TopRail: View {
                 } label: {
                     Label(driver.connected ? "校准并开始":"连接电脑", systemImage:driver.connected ? "steeringwheel":"link")
                         .lineLimit(1).font(.subheadline.bold()).padding(.horizontal,4)
-                }.glassButton().tint(.sea)
+                }.glassButton().tint(.sea).accessibilityIdentifier("connect-or-start")
             }
             Spacer(minLength:0)
             Button {
