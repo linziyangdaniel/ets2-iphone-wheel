@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
@@ -32,10 +32,19 @@ jobs:
           xcodebuild -version
       - name: Test motion and protocol on Swift
         run: swift test --package-path ios
-      - name: Build unsigned iPhone IPA and run simulator UI tests
+      - name: Verify and unpack XcodeGen 2.49.1
         run: |
-          command -v xcodegen || brew install xcodegen
-          bash scripts/ios.sh
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d generator
+          cli=$(find "$RUNNER_TEMP/generator" -type f -name xcodegen -print)
+          test -f "$cli"
+          chmod +x "$cli"
+          echo "$(dirname "$cli")" >> "$GITHUB_PATH"
+      - name: Build and verify the unsigned arm64 iPhone IPA
+        run: bash scripts/ios.sh device
       - uses: actions/upload-artifact@v6
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
@@ -45,3 +54,6 @@ jobs:
             artifacts/*.sha256
           if-no-files-found: error
           retention-days: 14
+      - name: Run iPhone Simulator UI tests
+        timeout-minutes: 30
+        run: bash scripts/ios.sh simulator

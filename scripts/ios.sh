@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+MODE="${1:-all}"
+case "$MODE" in
+  all|device|simulator) ;;
+  *) echo "Usage: $0 [all|device|simulator]" >&2; exit 2 ;;
+esac
 mkdir -p artifacts
 ROOT="$(pwd)"
 BUILD="$(mktemp -d)"
 xcodegen generate --spec ios/project.yml
 args=(-project ios/Wheel.xcodeproj -scheme Wheel -derivedDataPath "$BUILD/derived")
-xcodebuild "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" build
-APP="$BUILD/derived/Build/Products/Release-iphoneos/Wheel.app"
-plutil -lint "$APP/Info.plist"
-test ! -e "$APP/embedded.mobileprovision"
-test ! -e "$APP/_CodeSignature"
-test -f "$APP/Assets.car"
-xcrun lipo "$APP/Wheel" -verify_arch arm64
-xcrun vtool -show-build "$APP/Wheel" | grep -Ei 'platform[[:space:]]+IOS[[:space:]]*$'
-mkdir "$BUILD/Payload"
-ditto "$APP" "$BUILD/Payload/Wheel.app"
-(cd "$BUILD" && zip -qry Wheel-unsigned.ipa Payload)
-cp "$BUILD/Wheel-unsigned.ipa" "$ROOT/artifacts/"
-unzip -tq "$ROOT/artifacts/Wheel-unsigned.ipa"
-(cd "$ROOT/artifacts" && shasum -a 256 Wheel-unsigned.ipa | tee Wheel-unsigned.sha256)
+if [[ "$MODE" != simulator ]]; then
+  xcodebuild "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" build
+  APP="$BUILD/derived/Build/Products/Release-iphoneos/Wheel.app"
+  plutil -lint "$APP/Info.plist"
+  test ! -e "$APP/embedded.mobileprovision"
+  test ! -e "$APP/_CodeSignature"
+  test -f "$APP/Assets.car"
+  xcrun lipo "$APP/Wheel" -verify_arch arm64
+  xcrun vtool -show-build "$APP/Wheel" | grep -Ei 'platform[[:space:]]+IOS[[:space:]]*$'
+  mkdir "$BUILD/Payload"
+  ditto "$APP" "$BUILD/Payload/Wheel.app"
+  (cd "$BUILD" && zip -qry Wheel-unsigned.ipa Payload)
+  cp "$BUILD/Wheel-unsigned.ipa" "$ROOT/artifacts/"
+  unzip -tq "$ROOT/artifacts/Wheel-unsigned.ipa"
+  (cd "$ROOT/artifacts" && shasum -a 256 Wheel-unsigned.ipa | tee Wheel-unsigned.sha256)
+fi
+if [[ "$MODE" == device ]]; then exit 0; fi
 
 # Device binaries above remain unsigned. Only the simulator's test runner uses ad-hoc signing.
 DEVICE="$(xcrun simctl list devices available -j | python3 -c '
