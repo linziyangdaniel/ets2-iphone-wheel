@@ -59,11 +59,8 @@ extension Color {
 extension View {
     @ViewBuilder func controlGlass(tint:Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
-            if let tint {
-                self.glassEffect(.regular.tint(tint.opacity(0.32)).interactive(), in: Capsule())
-            } else {
-                self.glassEffect(.regular.interactive(), in: Capsule())
-            }
+            let glass = tint.map { Glass.regular.tint($0.opacity(0.32)) } ?? .regular
+            self.glassEffect(glass.interactive(),in:Capsule())
         } else {
             self.background(.ultraThinMaterial,in:Capsule())
                 .background((tint ?? .white).opacity(tint == nil ? 0.03 : 0.28),in:Capsule())

@@ -119,10 +119,20 @@ private struct KeyView: View {
     var width: CGFloat
     var height: CGFloat
     var center: CGPoint
-    @State private var pressed=false
     @State private var origin:CGPoint?
     private var title:String { slot.label(in:driver.settings.slots) }
     private var lit:Bool { driver.liveLamps & slot.action.lamp != 0 }
+    // Feedback follows the actual report. A game lamp can remain lit (or
+    // blink) after the physical button has returned to its resting size.
+    private var pressed:Bool {
+        guard driver.canControl else {return false}
+        if let number=slot.vJoyNumber(in:driver.settings.slots), (1...31).contains(number) {
+            return driver.state.buttons & (UInt32(1) << (number-1)) != 0
+        }
+        if slot.key == .enter {return driver.state.enter}
+        if let view=slot.key.preset {return driver.state.view == view}
+        return false
+    }
     private var selected:Bool { driver.editing && index==driver.selected }
     private var color:Color {
         switch slot.action {
@@ -138,14 +148,18 @@ private struct KeyView: View {
                 Text(title).font(.system(size:min(13,height*0.24),weight:.medium)).lineLimit(1).minimumScaleFactor(0.65)
                     .frame(maxWidth:max(1,width*0.83))
                     .accessibilityIdentifier("drive-\(slot.key.rawValue)")
-            }.foregroundStyle(lit || pressed ? color:Color.white)
-        }
-        .frame(width:width,height:height)
-        .controlGlass(tint:pressed || lit ? color : nil)
-        .overlay {
-            if selected { Capsule().stroke(Color.amber,lineWidth:2.2) }
-        }
-        .overlay {
+            }
+            .foregroundStyle(lit || pressed ? color:Color.white)
+            .frame(width:width,height:height)
+            .controlGlass(tint:pressed || lit ? color : nil)
+            .overlay {
+                if selected { Capsule().stroke(Color.amber,lineWidth:2.2) }
+            }
+            .scaleEffect(pressed ? 0.95 : 1)
+            .allowsHitTesting(false)
+
+            // Keep UIKit's touch owner at a stable position and size. Glass
+            // tint, telemetry and press animation only change its sibling.
             if driver.editing {
                 Capsule().fill(Color.white.opacity(0.002)).contentShape(Capsule())
                     .gesture(DragGesture(minimumDistance:0,coordinateSpace:.global)
@@ -170,17 +184,15 @@ private struct KeyView: View {
                             }
                         })
             } else if driver.canControl {
-                FingerSurface(label:title,start:{_,_ in
-                    pressed=true
+                FingerSurface(label:title,identifier:"input-\(slot.key.rawValue)",start:{_,_ in
                     driver.press(slot.key,down:true)
                 },end:{_,_ in
-                    pressed=false
                     driver.press(slot.key,down:false)
                 })
+                .frame(width:width,height:height)
             }
         }
-        .scaleEffect(pressed ? 0.95 : 1)
-        .onChange(of:driver.canControl) { _,can in if !can {pressed=false} }
+        .frame(width:width,height:height)
     }
 }
 
@@ -268,6 +280,7 @@ private struct Cluster: View {
             Spacer(minLength:1)
             Text(hint).font(.system(size:compact ? 11:13))
                 .foregroundStyle(.white.opacity(0.68)).lineLimit(1).minimumScaleFactor(0.72)
+                .accessibilityIdentifier("driving-hint")
         }
         .padding(.vertical,tiny ? 1:compact ? 2:9)
         .frame(width:dialWidth)

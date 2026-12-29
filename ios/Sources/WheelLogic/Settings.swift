@@ -28,6 +28,16 @@ enum ActionKey: String, Codable, CaseIterable, Identifiable {
         default: return true
         }
     }
+    // Switches and stepped controls only need a down edge. Never keep one
+    // latched waiting for a touch-up callback. Other functions must support
+    // holding, e.g. fuelling with Enter, lowering a window and sounding a horn.
+    var followsTouch: Bool {
+        switch self {
+        case .horn,.airHorn,.engine,.attach,.engineBrake,.windowDown,.windowUp,
+             .cruiseUp,.cruiseDown,.enter: return true
+        default: return preset != nil
+        }
+    }
     var shortcut: String {
         if let preset { return "Num \(preset.number)" }
         return self == .enter ? "Enter" : "快捷键"
@@ -248,20 +258,44 @@ struct Options: Codable, Equatable {
     }
 }
 
-// A tap must outlive a few reports. Release never latches a continuous horn.
 struct Buttons {
+    private struct Tap {
+        let source:ActionKey
+        let action:ActionKey
+        let number:Int?
+        let interval:Range<Double>
+    }
+    private var taps=[Tap]()
     private var down = Set<ActionKey>()
     private var until = [ActionKey:Double]()
     private var latestView: CabView?
-    mutating func press(_ key:ActionKey, at now:Double, action:ActionKey? = nil) {
+    mutating func press(_ key:ActionKey, at now:Double, action:ActionKey? = nil, number:Int? = nil) {
         if let view=key.preset { latestView=view }
-        down.insert(key)
         let function=action ?? key
-        until[key] = now + (function == .horn || function == .airHorn ? 0.055 : 0.12)
+        if function.followsTouch {
+            down.insert(key)
+            until[key] = now + (function == .horn || function == .airHorn ? 0.055 : 0.12)
+            return
+        }
+
+        // Keep a neutral gap on the same output, including when a shortcut
+        // and the source (or a remapped key) share a vJoy number. Each tap
+        // becomes one pulse instead of extending the previous down state.
+        let gap=0.060
+        taps.removeAll { $0.interval.upperBound+gap <= now }
+        let previous=taps.last { tap in
+            if let number, let other=tap.number {return number==other}
+            return tap.action==function
+        }
+        let start=previous.map{$0.interval.upperBound+gap} ?? now
+        // Bound latency on a burst of touches. Disarm discards all pending input.
+        guard start-now<=0.35 else {return}
+        taps.append(Tap(source:key,action:function,number:number,interval:start..<(start+0.110)))
     }
     mutating func release(_ key:ActionKey) { down.remove(key) }
     func contains(_ key:ActionKey, at now:Double) -> Bool {
-        down.contains(key) || now < (until[key] ?? 0)
+        down.contains(key) || now < (until[key] ?? 0) ||
+            taps.contains { $0.source==key && $0.interval.contains(now) }
     }
     func view(at now:Double) -> CabView? {
         guard let latestView, contains(latestView.key,at:now) else {return nil}

@@ -49,7 +49,100 @@ final class WheelLogicTests: XCTestCase {
             keys.press(new.slots[i].key,at:3)
             new.slots[i].visible=true
         }
-        XCTAssertEqual(keys.mask(new.slots,at:4),0x7fffffff)
+        XCTAssertEqual(keys.mask(new.slots,at:3.04),0x7fffffff)
+        let held=new.slots.filter{$0.key.isVJoy && $0.action.followsTouch}.reduce(UInt32(0)) {
+            $0 | (UInt32(1)<<($1.number-1))
+        }
+        XCTAssertEqual(keys.mask(new.slots,at:4),held)
+    }
+    func testEverySwitchPulsesTwiceEvenWithoutTouchUp() {
+        var slots=Slot.originals
+        for i in slots.indices {slots[i].visible=true}
+        let switches=slots.filter{$0.key.isVJoy && !$0.action.followsTouch}
+        for key in [ActionKey.left,.right,.high,.lights,.hazard,.park,.cruise,.wiper,.camera,.beacon,.map] {
+            XCTAssertTrue(switches.contains{$0.key==key})
+        }
+        for slot in switches {
+            var keys=Buttons()
+            let bit=UInt32(1)<<(slot.number-1)
+            // A lit glass face used to be able to lose its first touch-up.
+            // The next tap several seconds later must produce another edge.
+            for t in [1.0,5.0] {
+                keys.press(slot.key,at:t,number:slot.number)
+                var edgeCount=0
+                var previous:UInt32=0
+                for i in 0..<120 {
+                    let now=t+Double(i)/60
+                    let mask=keys.mask(slots,at:now)
+                    var frame=Controls()
+                    frame.driving=true
+                    frame.buttons=mask
+                    let encoded=frame.encoded()
+                    let report=encoded[14..<18].enumerated().reduce(UInt32(0)) {
+                        $0 | (UInt32($1.element)<<($1.offset*8))
+                    }
+                    XCTAssertEqual(report,mask)
+                    if report & ~previous == bit {edgeCount+=1}
+                    previous=report
+                }
+                XCTAssertEqual(edgeCount,1,slot.title)
+                XCTAssertEqual(previous,0,slot.title)
+            }
+        }
+    }
+    func testFastRepeatHasNeutralReportsAndNoDuplicateEdges() {
+        for period in [1.0/60,1.0/30,0.050] {
+            for separation in [0.045,0.095,0.120,0.145,0.5,3] {
+                var keys=Buttons()
+                let slots=Slot.originals
+                var previous=false, second=false, rises=0, falls=0
+                keys.press(.left,at:0)
+                keys.release(.left)
+                for i in 0...Int((separation+0.5)/period) {
+                    let time=Double(i)*period
+                    if !second && time>=separation {
+                        keys.press(.left,at:separation)
+                        keys.release(.left)
+                        second=true
+                    }
+                    let on=keys.mask(slots,at:time)&1 != 0
+                    if on != previous {
+                        if on {rises+=1} else {falls+=1}
+                        previous=on
+                    }
+                }
+                XCTAssertEqual(rises,2)
+                XCTAssertEqual(falls,2)
+            }
+        }
+    }
+    func testSwitchAliasRespectsGapAndDoesNotBlockOtherButtons() {
+        var opts=Options()
+        opts.shortcutAction = .left
+        var b=Buttons()
+        b.press(.left,at:0,number:1)
+        b.press(.sideShortcut,at:0.05,action:opts.shortcutAction,number:1)
+        b.press(.right,at:0.09,number:7)
+        XCTAssertEqual(b.mask(opts.slots,at:0.1),65)
+        XCTAssertEqual(b.mask(opts.slots,at:0.14),64)
+        XCTAssertEqual(b.mask(opts.slots,at:0.23),1)
+        XCTAssertEqual(b.mask(opts.slots,at:0.32),0)
+        b.press(.left,at:1,number:1)
+        b.press(.left,at:1.06,number:1)
+        b=Buttons()
+        XCTAssertEqual(b.mask(opts.slots,at:1.18),0,"disarm drops any queued switch")
+    }
+    func testHeldFunctionsReleaseWithoutAnExtraTap() {
+        var slots=Slot.originals
+        for i in slots.indices {slots[i].visible=true}
+        for key in [ActionKey.horn,.airHorn,.engineBrake,.windowUp,.windowDown,.enter,.attach,.engine,.cruiseDown,.cruiseUp] {
+            var b=Buttons()
+            b.press(key,at:1)
+            XCTAssertTrue(b.contains(key,at:4),key.rawValue)
+            b.release(key)
+            XCTAssertFalse(b.contains(key,at:4.01),key.rawValue)
+            XCTAssertEqual(b.mask(slots,at:4.01),0)
+        }
     }
     func testCabKeysRemainInsideOneBluetoothRecord() throws {
         XCTAssertEqual(CabView.leftToRight.map(\.number),[4,7,5,8,9,6])

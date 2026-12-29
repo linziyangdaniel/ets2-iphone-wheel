@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
@@ -55,5 +55,5 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Run iPhone Simulator UI tests
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: bash scripts/ios.sh simulator

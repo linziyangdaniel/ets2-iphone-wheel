@@ -4,6 +4,7 @@ import UIKit
 // Each view owns one UITouch. Crossing a boundary can't start a different control.
 struct FingerSurface: UIViewRepresentable {
     var label: String
+    var identifier: String? = nil
     var start: (CGPoint,CGSize)->Void = {_,_ in}
     var moved: (CGPoint,CGSize,CGPoint)->Void = {_,_,_ in}
     var end: (CGPoint,Bool)->Void = {_,_ in}
@@ -15,17 +16,24 @@ struct FingerSurface: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isAccessibilityElement = true
         view.accessibilityLabel = label
+        view.accessibilityIdentifier = identifier
         view.accessibilityTraits = .allowsDirectInteraction
         view.surface = self
         return view
     }
-    func updateUIView(_ uiView:Pad,context:Context) {uiView.surface = self; uiView.accessibilityLabel=label}
+    func updateUIView(_ uiView:Pad,context:Context) {
+        uiView.surface = self
+        uiView.accessibilityLabel=label
+        uiView.accessibilityIdentifier=identifier
+    }
     static func dismantleUIView(_ uiView:Pad,coordinator:()) {
+        uiView.cancelActiveTouch()
         uiView.surface = nil
     }
     final class Pad: UIView {
         var surface: FingerSurface?
         private var held: UITouch?
+        private var owner: FingerSurface?
         private var origin = CGPoint.zero
         private var last = CGPoint.zero
         private var began = 0.0
@@ -33,25 +41,35 @@ struct FingerSurface: UIViewRepresentable {
         override func touchesBegan(_ touches:Set<UITouch>, with event:UIEvent?) {
             guard held == nil, let touch=touches.first else {return}
             held = touch
+            owner = surface
             origin = touch.location(in:self); last=origin; began=touch.timestamp; isTap=true
-            surface?.start(origin,bounds.size)
+            owner?.start(origin,bounds.size)
         }
         override func touchesMoved(_ touches:Set<UITouch>, with event:UIEvent?) {
             guard let touch=held,touches.contains(touch) else {return}
             let p=touch.location(in:self)
             if hypot(p.x-origin.x,p.y-origin.y)>8 {isTap=false}
-            surface?.moved(p,bounds.size,CGPoint(x:p.x-last.x,y:p.y-last.y))
+            owner?.moved(p,bounds.size,CGPoint(x:p.x-last.x,y:p.y-last.y))
             last=p
         }
         override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent?) {
             guard let touch=held,touches.contains(touch) else {return}
-            held=nil
-            surface?.end(touch.location(in:self),isTap && touch.timestamp-began<0.28)
+            finish(at:touch.location(in:self),tapped:isTap && touch.timestamp-began<0.28)
         }
         override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent?) {
+            cancelActiveTouch()
+        }
+        override func willMove(toWindow newWindow:UIWindow?) {
+            if newWindow == nil {cancelActiveTouch()}
+            super.willMove(toWindow:newWindow)
+        }
+        func cancelActiveTouch() {finish(at:last,tapped:false)}
+        private func finish(at point:CGPoint,tapped:Bool) {
             guard held != nil else {return}
+            let original=owner
             held=nil
-            surface?.end(last,false)
+            owner=nil
+            original?.end(point,tapped)
         }
     }
 }

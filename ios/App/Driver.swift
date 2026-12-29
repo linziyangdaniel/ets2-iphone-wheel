@@ -37,6 +37,31 @@ final class Driver: ObservableObject {
     private var wheel = WheelMotion()
     private var look = LookMotion()
     private var buttons = Buttons()
+#if targetEnvironment(simulator)
+    // A simulator has neither the wheel nor the truck. Feed the production
+    // button reports back as lamp changes so XCUITest can exercise touch-up
+    // during a real SwiftUI redraw. Excluded from the device executable.
+    private let testInputs=CommandLine.arguments.contains("-WheelButtonTest")
+    private var testEdges=0
+    private func sampleTestInput(_ now:Double) {
+        let previous=state.buttons
+        sampleButtons(now)
+        guard previous != state.buttons || dash == nil else {return}
+        let packet=state.encoded()
+        let mask=packet[14..<18].enumerated().reduce(UInt32(0)) {
+            $0 | (UInt32($1.element)<<($1.offset*8))
+        }
+        let rising=mask & ~previous
+        testEdges+=rising.nonzeroBitCount
+        var reply=Data(repeating:0,count:20)
+        reply[0]=0x52
+        reply[1]=0x37
+        reply[4]=1
+        reply[11]=liveLamps ^ UInt8(rising & 1)
+        dash=Dashboard(reply)
+        keyNotice="\(testEdges)/\(mask)/\(liveLamps)"
+    }
+#endif
     private var angle: Double?
     private var latestMotion = 0.0, lastTick = 0.0, lastAck = 0.0, lastSend = 0.0, armAt = 0.0
     private var centerGesture = CenterGesture()
@@ -61,6 +86,13 @@ final class Driver: ObservableObject {
     }
     func start() {
         guard timer == nil else {return}
+#if targetEnvironment(simulator)
+        if testInputs {
+            state.driving=true
+            active=true
+            sampleTestInput(time)
+        }
+#endif
         if motion.isDeviceMotionAvailable {
             motion.deviceMotionUpdateInterval = 1.0/60
             motion.startDeviceMotionUpdates()
@@ -189,9 +221,24 @@ final class Driver: ObservableObject {
         link.send(state.encoded())
         lastSend=time
     }
+    private func sampleButtons(_ now:Double) {
+        let mask=buttons.mask(settings.slots,at:now,rows:settings.rows)
+        let supported=dash?.supportsCabKeys == true
+        let enter=supported && settings.enterVisible && buttons.contains(.enter,at:now)
+        let view=supported ? buttons.view(at:now) : nil
+        if state.buttons != mask {state.buttons=mask}
+        if state.enter != enter {state.enter=enter}
+        if state.view != view {state.view=view}
+    }
     private func tick() {
         let now=time, dt=lastTick>0 ? now-lastTick : 1/60
         lastTick=now
+#if targetEnvironment(simulator)
+        if testInputs {
+            if active {sampleTestInput(now)}
+            return
+        }
+#endif
         if !keyNotice.isEmpty && now>=keyNoticeUntil {keyNotice=""}
         if let data=motion.deviceMotion {
             if let current=WheelMotion.angle(x:data.gravity.x,y:data.gravity.y),now-data.timestamp<0.25 {
@@ -211,9 +258,7 @@ final class Driver: ObservableObject {
             if look.step(now,dashboard:dash) {centerView()}
             state.pan=look.x * (settings.invertX ? -1 : 1)
             state.tilt=look.y * (settings.invertY ? -1 : 1)
-            state.buttons=buttons.mask(settings.slots,at:now,rows:settings.rows)
-            state.enter=dash?.supportsCabKeys == true && settings.enterVisible && buttons.contains(.enter,at:now)
-            state.view=dash?.supportsCabKeys == true ? buttons.view(at:now) : nil
+            sampleButtons(now)
         }
         if active || arming || now-lastSend >= (connected ? 0.065 : 0.105) { send() }
     }
@@ -223,18 +268,21 @@ final class Driver: ObservableObject {
         if gas {state.gas=amount} else {state.brake=amount}
     }
     func press(_ action:ActionKey,down:Bool) {
+        if !down {buttons.release(action);return}
         guard canControl else { return }
-        if down {
-            let target=action == .sideShortcut ? settings.shortcutAction : action
-            if !target.isVJoy && dash?.supportsCabKeys != true {
-                showKeyNotice("请更新电脑端以使用键盘快捷键")
-                return
-            }
-            if action.preset != nil { stopLook() }
-            buttons.press(action,at:time,action:target)
-            buzz(.tap)
+        let slot=settings.slots.first{$0.key==action}
+        let target=slot?.action ?? action
+        if !target.isVJoy && dash?.supportsCabKeys != true {
+            showKeyNotice("请更新电脑端以使用键盘快捷键")
+            return
         }
-        else {buttons.release(action)}
+        if action.preset != nil { stopLook() }
+        let now=time
+        buttons.press(action,at:now,action:target,number:slot?.vJoyNumber(in:settings.slots))
+#if targetEnvironment(simulator)
+        if testInputs {sampleTestInput(now)}
+#endif
+        buzz(.tap)
     }
     private func showKeyNotice(_ text:String) {
         if keyNotice != text {keyNotice=text}

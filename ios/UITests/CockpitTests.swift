@@ -2,6 +2,38 @@ import XCTest
 
 final class CockpitTests: XCTestCase {
     @MainActor
+    func testButtonReleaseWhileTelemetryChanges() {
+        continueAfterFailure=false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app=XCUIApplication()
+        app.launchArguments=["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-WheelButtonTest"]
+        app.launch()
+        let hint=app.staticTexts["driving-hint"]
+        func expectReport(_ report:String,file:StaticString=#filePath,line:UInt=#line) {
+            let check=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@",report),object:hint)
+            XCTAssertEqual(XCTWaiter.wait(for:[check],timeout:12),.completed,
+                "Expected presses/button mask/lamps \(report)",file:file,line:line)
+        }
+        func input(_ name:String) -> XCUIElement {
+            let control=app.descendants(matching:.any).matching(identifier:"input-\(name)").firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout:12))
+            return control
+        }
+        XCTAssertTrue(hint.waitForExistence(timeout:15))
+        expectReport("0/0/0")
+        let left=input("左转")
+        left.tap()
+        expectReport("1/0/1")
+        left.tap()
+        expectReport("2/0/0")
+        input("喇叭").press(forDuration:0.7)
+        expectReport("3/0/0")
+        input("双闪").tap()
+        expectReport("4/0/0")
+        app.terminate()
+    }
+
+    @MainActor
     func testConnectionOptionsSettingsAndLayout() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
