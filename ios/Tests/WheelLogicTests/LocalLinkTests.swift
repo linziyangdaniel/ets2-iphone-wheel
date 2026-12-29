@@ -21,7 +21,7 @@ private final class LocalPeer {
         self.silent = silent
         let parameters: NWParameters = tcp ? .tcp : .udp
         let bindPort: NWEndpoint.Port = port == 0 ? .any : NWEndpoint.Port(rawValue:port)!
-        parameters.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:bindPort)
+        parameters.requiredInterfaceType = .loopback
         listener = try NWListener(using:parameters,on:bindPort)
         listener.stateUpdateHandler = { [weak self] state in
             guard let self else {return}
