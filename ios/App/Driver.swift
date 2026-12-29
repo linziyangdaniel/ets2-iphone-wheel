@@ -23,7 +23,6 @@ final class Driver: ObservableObject {
     @Published var state = Controls()
     @Published var editing = false
     @Published var selected = 0
-    @Published var showingViews = false
     @Published private(set) var keyNotice = ""
     private var keyNoticeUntil = 0.0
     @Published var message = "请选择连接方式"
@@ -174,7 +173,7 @@ final class Driver: ObservableObject {
     }
     private func clearInputs() {
         state.steering=0; state.brake=0; state.gas=0; state.pan=0; state.tilt=0; state.buttons=0
-        state.enter=false; state.view=nil; showingViews=false; keyNotice=""
+        state.enter=false; state.view=nil; keyNotice=""
         look=LookMotion(); buttons=Buttons(); centerGesture=CenterGesture()
     }
     func disarm() {
@@ -213,7 +212,7 @@ final class Driver: ObservableObject {
             state.pan=look.x * (settings.invertX ? -1 : 1)
             state.tilt=look.y * (settings.invertY ? -1 : 1)
             state.buttons=buttons.mask(settings.slots,at:now,rows:settings.rows)
-            state.enter=dash?.supportsCabKeys == true && buttons.contains(.enter,at:now)
+            state.enter=dash?.supportsCabKeys == true && settings.enterVisible && buttons.contains(.enter,at:now)
             state.view=dash?.supportsCabKeys == true ? buttons.view(at:now) : nil
         }
         if active || arming || now-lastSend >= (connected ? 0.065 : 0.105) { send() }
@@ -224,14 +223,15 @@ final class Driver: ObservableObject {
         if gas {state.gas=amount} else {state.brake=amount}
     }
     func press(_ action:ActionKey,down:Bool) {
-        guard canControl, action != .cabPad else { return }
+        guard canControl else { return }
         if down {
-            if !action.isVJoy && dash?.supportsCabKeys != true {
+            let target=action == .sideShortcut ? settings.shortcutAction : action
+            if !target.isVJoy && dash?.supportsCabKeys != true {
                 showKeyNotice("请更新电脑端以使用键盘快捷键")
                 return
             }
             if action.preset != nil { stopLook() }
-            buttons.press(action,at:time)
+            buttons.press(action,at:time,action:target)
             buzz(.tap)
         }
         else {buttons.release(action)}
@@ -244,26 +244,20 @@ final class Driver: ObservableObject {
         look=LookMotion(); centerGesture=CenterGesture()
         state.pan=0; state.tilt=0
     }
-    func toggleViews() {
-        guard !editing && !arming else {return}
-        stopLook()
-        showingViews.toggle()
-        buzz(.tap)
-    }
     func choose(_ view:CabView) {
-        showingViews=false
+        guard settings.viewStripVisible && !editing else {return}
         guard canControl else {showKeyNotice("校准并开始后可切换视角");return}
         press(view.key,down:true)
         press(view.key,down:false)
     }
     func lookStart() {
-        if canControl && !showingViews { look.begin(at:time) }
+        if canControl {look.begin(at:time)}
     }
     func glance(_ dx:Double,_ dy:Double) {
-        if canControl && !showingViews {look.drag(dx:dx,dy:dy,at:time,sensitivity:settings.sensitivity)}
+        if canControl {look.drag(dx:dx,dy:dy,at:time,sensitivity:settings.sensitivity)}
     }
     func lookEnd(_ position:CGPoint, tapped:Bool) {
-        guard canControl && !showingViews else {return}
+        guard canControl else {return}
         look.finish(at:time,autoCenter:settings.autoCenter && !tapped)
         if centerGesture.released(x:Double(position.x),y:Double(position.y),at:time,tapped:tapped) {
             centerView()

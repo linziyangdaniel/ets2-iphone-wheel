@@ -36,7 +36,7 @@ final class WheelLogicTests: XCTestCase {
         let joy=new.slots.filter { $0.key.isVJoy }
         XCTAssertEqual(joy.map(\.number),Array(1...31))
         XCTAssertEqual(joy.filter(\.visible),old.slots)
-        XCTAssertEqual(new.slots.filter{!$0.key.isVJoy && $0.visible}.map(\.key),[.enter,.cabPad])
+        XCTAssertEqual(new.slots.filter{!$0.key.isVJoy && $0.visible}.map(\.key),[.enter,.sideShortcut])
         XCTAssertEqual(new.smoothing,0.075)
         var keys=Buttons()
         keys.press(.windowUp,at:1)
@@ -52,7 +52,9 @@ final class WheelLogicTests: XCTestCase {
         XCTAssertEqual(keys.mask(new.slots,at:4),0x7fffffff)
     }
     func testCabKeysRemainInsideOneBluetoothRecord() throws {
-        XCTAssertEqual(CabView.keypad.map{$0.map(\.number)}, [[7,8,9],[4,5,6]])
+        XCTAssertEqual(CabView.leftToRight.map(\.number),[4,7,5,8,9,6])
+        XCTAssertEqual(CabView.leftToRight.map(\.shortTitle),["向左","左前","正前","中间","右前","向右"])
+        XCTAssertEqual(Set(CabView.leftToRight),Set(CabView.allCases))
         var input=Controls()
         input.enter=true
         input.view = .rightFront
@@ -104,7 +106,118 @@ final class WheelLogicTests: XCTestCase {
                 let right=layout.position(slots[31])
                 XCTAssertGreaterThan(left.x-layout.keyWidth/2,layout.pedalWidth+10)
                 XCTAssertLessThan(right.x+layout.keyWidth/2,width-layout.pedalWidth-10)
-                XCTAssertEqual(left.y,layout.centerY)
+                XCTAssertEqual(left.y,layout.telemetryY)
+                XCTAssertEqual(right.y,layout.telemetryY)
+            }
+        }
+    }
+    func testUpgradeReusesOldCabButtonAndPreservesLayout() throws {
+        var saved=Options()
+        saved.rows = .bottom
+        saved.lock=125
+        saved.slots[3].number=20
+        saved.slots[3].customName="警告"
+        saved.enterVisible=false
+        let i=try XCTUnwrap(saved.slots.firstIndex{$0.key == .sideShortcut})
+        saved.slots[i].x=0.17
+        saved.slots[i].y=0.35
+        saved.slots[i].size=1.2
+        saved.slots[i].visible=false
+        var json=try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(saved)) as? [String:Any])
+        var buttons=try XCTUnwrap(json["slots"] as? [[String:Any]])
+        buttons[i]["key"]="舱内视角"
+        buttons[i].removeValue(forKey:"linkedAction")
+        json["slots"]=buttons
+        json.removeValue(forKey:"savedViewStrip")
+        let restored=Options.restored(from:try JSONSerialization.data(withJSONObject:json))
+        XCTAssertEqual(restored,saved)
+        XCTAssertEqual(restored.shortcutAction,.map)
+        XCTAssertFalse(restored.enterVisible)
+        XCTAssertFalse(restored.shortcutVisible)
+        XCTAssertTrue(restored.viewStripVisible)
+    }
+    func testIndependentVisibilityAndReset() throws {
+        var o=Options()
+        o.lock=115
+        o.shortcutAction = .attach
+        for rows in ShortcutRows.allCases {
+            o.rows=rows
+            for mask in 0..<8 {
+                o.viewStripVisible = mask & 1 != 0
+                o.enterVisible = mask & 2 != 0
+                o.shortcutVisible = mask & 4 != 0
+                let stored=Options.restored(from:try JSONEncoder().encode(o))
+                XCTAssertEqual(stored,o)
+                XCTAssertEqual(stored.viewStripVisible,mask & 1 != 0)
+                XCTAssertEqual(stored.shortcutAction,.attach)
+                let visible=stored.slots.filter(rows.shows).map(\.key)
+                XCTAssertEqual(visible.contains(.enter),mask & 2 != 0)
+                XCTAssertEqual(visible.contains(.sideShortcut),mask & 4 != 0)
+            }
+        }
+        o.viewStripVisible=false
+        o.enterVisible=false
+        o.shortcutVisible=false
+        o.resetLayout()
+        XCTAssertEqual(o.rows,.both)
+        XCTAssertTrue(o.enterVisible && o.shortcutVisible && o.viewStripVisible)
+        XCTAssertEqual(o.shortcutAction,.map)
+        XCTAssertEqual(o.lock,115)
+    }
+    func testShortcutSharesMappingAndKeepsIndependentTouches() throws {
+        var o=Options()
+        var buttons=Buttons()
+        let side=try XCTUnwrap(o.slots.firstIndex{$0.key == .sideShortcut})
+        let map=try XCTUnwrap(o.slots.firstIndex{$0.key == .map})
+        let horn=try XCTUnwrap(o.slots.firstIndex{$0.key == .horn})
+        XCTAssertFalse(o.slots[map].visible)
+        buttons.press(.sideShortcut,at:0,action:o.shortcutAction)
+        buttons.release(.sideShortcut)
+        XCTAssertEqual(buttons.mask(o.slots,at:0.09,rows:.none),UInt32(1)<<25)
+        XCTAssertEqual(buttons.mask(o.slots,at:0.13,rows:.none),0)
+        o.slots[side].customName="路线"
+        o.shortcutAction = .horn
+        o.slots[horn].number=31
+        o.slots[horn].customName="鸣笛"
+        XCTAssertEqual(o.slots[side].label(in:o.slots),"鸣笛")
+        XCTAssertEqual(o.slots[side].mapping(in:o.slots),"按钮 31")
+        buttons.press(.horn,at:1)
+        buttons.press(.sideShortcut,at:1,action:o.shortcutAction)
+        buttons.release(.sideShortcut)
+        XCTAssertEqual(buttons.mask(o.slots,at:1.07,rows:.none),0)
+        XCTAssertEqual(buttons.mask(o.slots,at:1.07),UInt32(1)<<30)
+        buttons.press(.sideShortcut,at:2,action:o.shortcutAction)
+        buttons.release(.horn)
+        XCTAssertEqual(buttons.mask(o.slots,at:3,rows:.none),UInt32(1)<<30)
+        o.shortcutVisible=false
+        XCTAssertEqual(buttons.mask(o.slots,at:3),0)
+        o.shortcutAction = .enter
+        XCTAssertEqual(o.shortcutAction,.horn)
+    }
+    func testViewStripFitsBetweenPedalsBelowTelemetry() {
+        let slots=Slot.originals
+        let sizes:[(Double,Double)]=[(544,240),(588,264),(647,290),(730,316),(813,330),(904,358)]
+        for rows in ShortcutRows.allCases {
+            for (w,h) in sizes {
+                let layout=CockpitLayout(width:w,height:h,slots:slots,rows:rows)
+                let hidden=CockpitLayout(width:w,height:h,slots:slots,rows:rows,viewStripVisible:false)
+                XCTAssertEqual(layout.viewWidth*6+5*6,layout.stripWidth,accuracy:0.001)
+                XCTAssertGreaterThanOrEqual(layout.viewWidth,44)
+                XCTAssertGreaterThanOrEqual(layout.stripHeight,38)
+                XCTAssertGreaterThanOrEqual((w-layout.stripWidth)/2,layout.pedalWidth+15)
+                XCTAssertGreaterThanOrEqual(layout.telemetryHeight,78)
+                XCTAssertGreaterThanOrEqual(layout.stripTop-layout.top-layout.telemetryHeight,5.99)
+                XCTAssertEqual(layout.stripTop+layout.stripHeight,h-layout.bottom,accuracy:0.001)
+                XCTAssertEqual(hidden.telemetryY,hidden.centerY)
+                XCTAssertEqual(hidden.stripHeight+hidden.stripGap,0)
+                XCTAssertEqual(hidden.telemetryHeight,layout.centerHeight)
+                XCTAssertGreaterThan(hidden.telemetryHeight,layout.telemetryHeight)
+                for slot in slots where slot.isSideControl {
+                    let p=layout.position(slot)
+                    XCTAssertLessThan(p.y+slot.size*layout.keyHeight/2,layout.stripTop)
+                    XCTAssertGreaterThan(abs(w/2-p.x)-slot.size*layout.keyWidth/2,layout.dialWidth(slots)/2)
+                    XCTAssertEqual(hidden.position(slot).y,hidden.telemetryY)
+                }
             }
         }
     }

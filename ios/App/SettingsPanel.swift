@@ -25,6 +25,29 @@ private struct RowSwitch: View {
     }
 }
 
+private struct VisibilityButton:View {
+    let title:String
+    let id:String
+    @Binding var visible:Bool
+    var body:some View {
+        Button {visible.toggle()} label:{
+            HStack(spacing:6) {
+                Image(systemName:visible ? "eye":"eye.slash")
+                Text(title).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(maxWidth:.infinity,minHeight:38)
+            .foregroundStyle(visible ? Color.sea : Color.white.opacity(0.65))
+            .background(visible ? Color.sea.opacity(0.13):Color.white.opacity(0.06),in:Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(visible ? "已显示":"已隐藏")
+        .accessibilityIdentifier("toggle-\(id)")
+    }
+}
+
 struct SlotPanel:View {
     @EnvironmentObject var driver:Driver
     @Environment(\.dismiss) private var dismiss
@@ -62,23 +85,32 @@ private struct KeyLibrary:View {
     let select:(Int)->Void
     private var order:[Int] {
         let slots=driver.settings.slots
-        return slots.indices.filter{!slots[$0].key.isVJoy} + slots.indices.filter{slots[$0].key.isVJoy}
+        let side=[ActionKey.sideShortcut,.enter].compactMap { key in slots.firstIndex{$0.key == key} }
+        return side + slots.indices.filter{slots[$0].key.isVJoy} + slots.indices.filter{slots[$0].key.preset != nil}
     }
     var body:some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:14) {
+            VStack(alignment:.leading,spacing:10) {
                 RowSwitch()
-                Text("点按图标编辑，眼睛划线表示已隐藏。中央独立控件不随上下排收起。")
+                HStack(spacing:10) {
+                    VisibilityButton(title:"舱内视角栏",id:"views",visible:$driver.settings.viewStripVisible)
+                    VisibilityButton(title:"左侧快捷键",id:"left",visible:$driver.settings.shortcutVisible)
+                    VisibilityButton(title:"Enter",id:"enter",visible:$driver.settings.enterVisible)
+                }
+                Text("轻点眼睛显示或隐藏，轻点下方图标编辑按键。")
                     .font(.footnote).foregroundStyle(.secondary)
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:105),spacing:10)],spacing:10) {
                     ForEach(order,id:\.self) { index in
                         let slot=driver.settings.slots[index]
                         let shown=driver.settings.rows.shows(slot)
+                        let title=slot.key == .sideShortcut ? "左侧快捷键" : slot.title
+                        let mapping=slot.mapping(in:driver.settings.slots)
+                        let detail=slot.key == .sideShortcut ? slot.label(in:driver.settings.slots) + " · " + mapping : mapping
                         Button {select(index)} label:{
                             VStack(spacing:5) {
-                                ControlGlyph(key:slot.key,size:24).foregroundStyle(shown ? Color.sea:Color.white.opacity(0.55))
-                                Text(slot.title).font(.subheadline.bold()).foregroundStyle(.primary).lineLimit(1)
-                                Text(slot.mapping).font(.caption).foregroundStyle(.secondary)
+                                ControlGlyph(key:slot.action,size:24).foregroundStyle(shown ? Color.sea:Color.white.opacity(0.55))
+                                Text(title).font(.subheadline.bold()).foregroundStyle(.primary).lineLimit(1)
+                                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                             }
                             .frame(maxWidth:.infinity,minHeight:90)
                             .background(.thinMaterial,in:RoundedRectangle(cornerRadius:17))
@@ -92,7 +124,7 @@ private struct KeyLibrary:View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(slot.title + "，" + slot.mapping + (shown ? "" : "，已隐藏"))
+                        .accessibilityLabel(title + "，" + detail + (shown ? "" : "，已隐藏"))
                         .accessibilityIdentifier("slot-\(slot.key.rawValue)")
                     }
                 }
@@ -112,20 +144,22 @@ private struct SlotEditor:View {
         Form {
             Section {
                 HStack(spacing:14) {
-                    ControlGlyph(key:item.key,size:28).foregroundStyle(Color.sea)
+                    ControlGlyph(key:item.action,size:28).foregroundStyle(Color.sea)
                     Text(item.key.rawValue).font(.headline)
                     Spacer()
                     if item.key.isVJoy {
                         Button {mapping=true} label:{
-                            Label(item.mapping,systemImage:"square.grid.3x3.fill")
+                            Label(item.mapping(in:driver.settings.slots),systemImage:"square.grid.3x3.fill")
                         }.buttonStyle(.bordered).accessibilityIdentifier("choose-vjoy")
-                    } else { Text(item.mapping).monospacedDigit().foregroundStyle(.secondary) }
+                    } else if item.key == .sideShortcut {
+                        ShortcutChoice()
+                    } else { Text(item.mapping(in:driver.settings.slots)).monospacedDigit().foregroundStyle(.secondary) }
                 }
                 let name=Binding<String>(get:{item.customName ?? ""},set:{
                     driver.settings.slots[index].customName=$0.isEmpty ? nil : String($0.prefix(6))
                 })
                 LabeledContent("自定义名称") {
-                    TextField(item.key == .enter ? "Enter" : item.key.rawValue,text:name)
+                    TextField(item.key == .enter ? "Enter" : item.action.rawValue,text:name)
                         .multilineTextAlignment(.trailing).autocorrectionDisabled()
                 }
                 Toggle("显示在驾驶页",isOn:$driver.settings.slots[index].visible)
@@ -142,7 +176,7 @@ private struct SlotEditor:View {
                 }
             } footer:{
                 if item.key.isVJoy { Text("轻点按钮编号更换映射。请在欧卡中绑定相同编号。32 号专用于回正。") }
-                else if item.key == .cabPad { Text("在仪表中央展开六个驾驶舱视角，按小键盘顺序排列。") }
+                else if item.key == .sideShortcut { Text("轻点右侧功能更换快捷键。它沿用所选功能的 vJoy 编号，原按键隐藏时也能用。") }
                 else { Text("电脑仅在欧卡处于前台时发送此键。无需占用 vJoy 按钮。") }
             }
             Section {
@@ -158,9 +192,63 @@ private struct SlotEditor:View {
         }
         .sheet(isPresented:$mapping) { MappingPicker(index:index).environmentObject(driver) }
         .confirmationDialog("恢复所有按钮的位置、大小和映射？",isPresented:$reset,titleVisibility:.visible) {
-            Button("恢复默认值",role:.destructive){driver.settings.slots=Slot.originals; driver.settings.rows = .both}
+            Button("恢复默认值",role:.destructive){driver.settings.resetLayout()}
             Button("取消",role:.cancel){}
         }
+    }
+}
+
+private struct ShortcutChoice:View {
+    @EnvironmentObject var driver:Driver
+    @State private var choosing=false
+    var body:some View {
+        let action=driver.settings.shortcutAction
+        let slot=driver.settings.slots.first{$0.key==action}
+        Button {choosing=true} label:{
+            HStack(spacing:8) {
+                Text(slot?.title ?? action.rawValue)
+                if let slot {Text("按钮 \(slot.number)").font(.caption.monospacedDigit())}
+                Image(systemName:"chevron.right").font(.caption)
+            }.lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("choose-action")
+        .sheet(isPresented:$choosing) { ShortcutPicker().environmentObject(driver) }
+    }
+}
+
+private struct ShortcutPicker:View {
+    @EnvironmentObject var driver:Driver
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:105),spacing:10)],spacing:10) {
+                    ForEach(driver.settings.slots.filter{$0.key.isVJoy}) { slot in
+                        let current=slot.key==driver.settings.shortcutAction
+                        Button {
+                            driver.settings.shortcutAction=slot.key
+                            dismiss()
+                        } label:{
+                            VStack(spacing:5) {
+                                ControlGlyph(key:slot.key,size:24)
+                                Text(slot.title).font(.subheadline.bold()).lineLimit(1)
+                                Text("按钮 \(slot.number)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .foregroundStyle(current ? Color.sea : .white)
+                            .frame(maxWidth:.infinity,minHeight:90)
+                            .background(.thinMaterial,in:RoundedRectangle(cornerRadius:17))
+                            .overlay(RoundedRectangle(cornerRadius:17).stroke(current ? Color.sea:.clear,lineWidth:1.5))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("action-\(slot.key.rawValue)")
+                        .accessibilityAddTraits(current ? .isSelected : [])
+                    }
+                }.padding(16)
+            }
+            .navigationTitle("选择左侧快捷键").navigationBarTitleDisplayMode(.inline)
+            .toolbar {ToolbarItem(placement:.cancellationAction) { Button("取消"){dismiss()} }}
+        }.tint(.sea)
     }
 }
 
@@ -257,6 +345,11 @@ struct SettingsPanel: View {
     }
     @ViewBuilder var camera:some View {
         Section {
+            Toggle("显示舱内视角栏",isOn:$driver.settings.viewStripVisible)
+        } footer:{
+            Text("六个预设按方向排在仪表下方。隐藏后可使用更大的滑动区。")
+        }
+        Section {
             Picker("松手后",selection:$driver.settings.autoCenter) {
                 Text("保持视角").tag(false)
                 Text("平滑回正").tag(true)
@@ -293,6 +386,21 @@ struct SettingsPanel: View {
         Section {
             RowSwitch()
         } header:{Text("驾驶页快捷键")} footer:{Text("收起一排会释放空间给踏板和仪表，按键布局会保留。")}
+        Section {
+            Toggle("显示舱内视角栏",isOn:$driver.settings.viewStripVisible)
+            Toggle("显示左侧快捷键",isOn:$driver.settings.shortcutVisible)
+            Toggle("显示 Enter",isOn:$driver.settings.enterVisible)
+            LabeledContent {
+                ShortcutChoice()
+            } label:{
+                HStack {
+                    ControlGlyph(key:driver.settings.shortcutAction).foregroundStyle(Color.sea)
+                    Text("左侧功能")
+                }
+            }
+        } header:{Text("仪表周围")} footer:{
+            Text("这三项可单独开关，不受上下排影响。左侧快捷键沿用所选功能的 vJoy 按钮编号。")
+        }
         Section {
             Button {
                 driver.editing=true

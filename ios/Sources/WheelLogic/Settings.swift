@@ -7,20 +7,30 @@ enum ActionKey: String, Codable, CaseIterable, Identifiable {
     case resume = "恢复巡航", beacon = "警示灯", airHorn = "气喇叭", attach = "挂接", differential = "差速锁"
     case liftAxle = "升降轴", navigation = "导航", map = "地图", mirrors = "后视镜", pause = "暂停游戏"
     case wiperDown = "雨刷减", windowDown = "降车窗", windowUp = "升车窗"
-    case enter = "互动", cabPad = "舱内视角"
+    case enter = "互动", sideShortcut = "左侧快捷键"
     case lookLeft = "向左看", lookAhead = "正前方", lookRight = "向右看"
     case lookLeftFront = "左前方", lookMiddle = "中间", lookRightFront = "右前方"
+    init(from decoder:Decoder) throws {
+        let data=try decoder.singleValueContainer()
+        let name=try data.decode(String.self)
+        // Reuse the old popover's position, size and visibility on upgrade.
+        if name == "舱内视角" {self = .sideShortcut;return}
+        guard let key=Self(rawValue:name) else {
+            throw DecodingError.dataCorruptedError(in:data,debugDescription:"Unknown control")
+        }
+        self=key
+    }
     var id: String { rawValue }
     var preset: CabView? { CabView.allCases.first { $0.key == self } }
     var isVJoy: Bool {
         switch self {
-        case .enter,.cabPad,.lookLeft,.lookAhead,.lookRight,.lookLeftFront,.lookMiddle,.lookRightFront: return false
+        case .enter,.sideShortcut,.lookLeft,.lookAhead,.lookRight,.lookLeftFront,.lookMiddle,.lookRightFront: return false
         default: return true
         }
     }
     var shortcut: String {
         if let preset { return "Num \(preset.number)" }
-        return self == .enter ? "Enter" : "小键盘"
+        return self == .enter ? "Enter" : "快捷键"
     }
     var symbol: String {
         switch self {
@@ -56,7 +66,7 @@ enum ActionKey: String, Codable, CaseIterable, Identifiable {
         case .windowDown: return "arrow.down.square"
         case .windowUp: return "arrow.up.square"
         case .enter: return "return"
-        case .cabPad: return "square.grid.3x2.fill"
+        case .sideShortcut: return "rectangle.grid.2x2"
         case .lookLeft: return "arrow.left"
         case .lookAhead: return "scope"
         case .lookRight: return "arrow.right"
@@ -93,7 +103,18 @@ enum CabView: UInt8, CaseIterable, Identifiable {
         case .rightFront: return .lookRightFront
         }
     }
-    static let keypad: [[CabView]] = [[.leftFront,.middle,.rightFront],[.left,.ahead,.right]]
+    // Spatial order on screen is independent of the wire values and numpad.
+    static let leftToRight: [CabView] = [.left,.leftFront,.ahead,.middle,.rightFront,.right]
+    var shortTitle:String {
+        switch self {
+        case .left: return "向左"
+        case .leftFront: return "左前"
+        case .ahead: return "正前"
+        case .middle: return "中间"
+        case .rightFront: return "右前"
+        case .right: return "向右"
+        }
+    }
 }
 
 enum ShortcutRows: String, Codable, CaseIterable {
@@ -102,6 +123,7 @@ enum ShortcutRows: String, Codable, CaseIterable {
     var bottomEnabled: Bool { self == .bottom || self == .both }
     func shows(_ item:Slot) -> Bool {
         guard item.visible else {return false}
+        if item.isSideControl {return true}
         if item.y <= 0.1 { return topEnabled }
         if item.y >= 0.9 { return bottomEnabled }
         return true
@@ -116,14 +138,37 @@ struct Slot: Codable, Equatable, Identifiable {
     var size: Double = 1
     var visible = true
     var customName: String?
+    var linkedAction: ActionKey?
     var id: ActionKey { key }
+    var isSideControl:Bool { key == .sideShortcut || key == .enter }
+    var action:ActionKey {
+        guard key == .sideShortcut else {return key}
+        if let linkedAction,linkedAction.isVJoy {return linkedAction}
+        return .map
+    }
     var title: String {
         guard let name=customName?.trimmingCharacters(in:.whitespacesAndNewlines),!name.isEmpty else {
-            return key == .enter ? "Enter" : key.rawValue
+            return key == .enter ? "Enter" : action.rawValue
         }
         return String(name.prefix(6))
     }
-    var mapping: String { key.isVJoy ? "按钮 \(number)" : key.shortcut }
+    // Refer to the action's current mapping. Showing a shortcut must not
+    // move, unhide, renumber or release its original button.
+    func vJoyNumber(in slots:[Slot]) -> Int? {
+        if key.isVJoy {return number}
+        if key == .sideShortcut {return slots.first{$0.key==action}?.number}
+        return nil
+    }
+    func mapping(in slots:[Slot]) -> String {
+        if let value=vJoyNumber(in:slots) {return "按钮 \(value)"}
+        return key.shortcut
+    }
+    func label(in slots:[Slot]) -> String {
+        if key == .sideShortcut, (customName ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            return slots.first{$0.key==action}?.title ?? title
+        }
+        return title
+    }
     static var originals: [Slot] {
         ActionKey.allCases.enumerated().map { i,key in
             if !key.isVJoy {
@@ -145,6 +190,32 @@ struct Options: Codable, Equatable {
     var slots = Slot.originals
     // Optional so an older saved layout can still be decoded without modification.
     private var savedRows: ShortcutRows?
+    private var savedViewStrip: Bool?
+    var viewStripVisible:Bool {
+        get {savedViewStrip ?? true}
+        set {savedViewStrip=newValue}
+    }
+    var shortcutVisible:Bool {
+        get {slots.first{$0.key == .sideShortcut}?.visible ?? false}
+        set {if let i=slots.firstIndex(where:{$0.key == .sideShortcut}) {slots[i].visible=newValue}}
+    }
+    var enterVisible:Bool {
+        get {slots.first{$0.key == .enter}?.visible ?? false}
+        set {if let i=slots.firstIndex(where:{$0.key == .enter}) {slots[i].visible=newValue}}
+    }
+    var shortcutAction:ActionKey {
+        get {slots.first{$0.key == .sideShortcut}?.action ?? .map}
+        set {
+            guard newValue.isVJoy, let i=slots.firstIndex(where:{$0.key == .sideShortcut}) else {return}
+            if slots[i].action != newValue {slots[i].customName=nil}
+            slots[i].linkedAction=newValue
+        }
+    }
+    mutating func resetLayout() {
+        slots=Slot.originals
+        savedRows=nil
+        savedViewStrip=nil
+    }
     var rows: ShortcutRows {
         get {savedRows ?? .both}
         set {savedRows = newValue}
@@ -182,10 +253,11 @@ struct Buttons {
     private var down = Set<ActionKey>()
     private var until = [ActionKey:Double]()
     private var latestView: CabView?
-    mutating func press(_ key:ActionKey, at now:Double) {
+    mutating func press(_ key:ActionKey, at now:Double, action:ActionKey? = nil) {
         if let view=key.preset { latestView=view }
         down.insert(key)
-        until[key] = now + (key == .horn || key == .airHorn ? 0.055 : 0.12)
+        let function=action ?? key
+        until[key] = now + (function == .horn || function == .airHorn ? 0.055 : 0.12)
     }
     mutating func release(_ key:ActionKey) { down.remove(key) }
     func contains(_ key:ActionKey, at now:Double) -> Bool {
@@ -197,8 +269,9 @@ struct Buttons {
     }
     func mask(_ slots:[Slot], at now:Double, rows:ShortcutRows = .both) -> UInt32 {
         slots.reduce(0) { mask, s in
-            guard s.key.isVJoy, rows.shows(s), contains(s.key,at:now) else {return mask}
-            return mask | (1 << (s.number-1))
+            guard rows.shows(s), contains(s.key,at:now), let number=s.vJoyNumber(in:slots),
+                  (1...31).contains(number) else {return mask}
+            return mask | (1 << (number-1))
         }
     }
 }

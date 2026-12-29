@@ -70,16 +70,25 @@ private struct DrivingArea: View {
     var body: some View {
         GeometryReader { geo in
             let layout = CockpitLayout(width:Double(geo.size.width),height:Double(geo.size.height),
-                                       slots:driver.settings.slots,rows:driver.settings.rows)
+                                       slots:driver.settings.slots,rows:driver.settings.rows,
+                                       viewStripVisible:driver.settings.viewStripVisible)
             let pw = CGFloat(layout.pedalWidth)
             ZStack {
                 HStack(spacing:16) {
-                    PedalStrip(gas:false).frame(width:pw)
-                    Cluster()
-                    PedalStrip(gas:true).frame(width:pw)
+                    PedalStrip(gas:false).frame(width:pw).allowsHitTesting(driver.canControl)
+                    VStack(spacing:CGFloat(layout.stripGap)) {
+                        Cluster(dialWidth:CGFloat(layout.dialWidth(driver.settings.slots)))
+                            .frame(height:CGFloat(layout.telemetryHeight))
+                            .allowsHitTesting(driver.canControl)
+                        if layout.viewStripVisible {
+                            CabViewStrip(layout:layout)
+                                .frame(width:CGFloat(layout.stripWidth),height:CGFloat(layout.stripHeight))
+                                .allowsHitTesting(!driver.editing)
+                        }
+                    }.frame(maxWidth:.infinity)
+                    PedalStrip(gas:true).frame(width:pw).allowsHitTesting(driver.canControl)
                 }
                 .padding(.top,CGFloat(layout.top)).padding(.bottom,CGFloat(layout.bottom))
-                .allowsHitTesting(driver.canControl)
                 if driver.editing {
                     RoundedRectangle(cornerRadius:19)
                         .stroke(.white.opacity(0.26),style:StrokeStyle(lineWidth:1,dash:[4,6]))
@@ -97,12 +106,6 @@ private struct DrivingArea: View {
                             .zIndex(driver.editing && i==driver.selected ? 2 : 1)
                     }
                 }
-                if driver.showingViews {
-                    CabViewPad()
-                        .frame(width:max(1,geo.size.width-2*pw-28),height:CGFloat(layout.centerHeight))
-                        .position(x:geo.size.width/2,y:CGFloat(layout.centerY))
-                        .zIndex(3)
-                }
             }.frame(width:geo.size.width,height:geo.size.height)
         }
     }
@@ -118,10 +121,11 @@ private struct KeyView: View {
     var center: CGPoint
     @State private var pressed=false
     @State private var origin:CGPoint?
-    private var lit:Bool { driver.liveLamps & slot.key.lamp != 0 }
+    private var title:String { slot.label(in:driver.settings.slots) }
+    private var lit:Bool { driver.liveLamps & slot.action.lamp != 0 }
     private var selected:Bool { driver.editing && index==driver.selected }
     private var color:Color {
-        switch slot.key {
+        switch slot.action {
         case .hazard,.park: return .coral
         case .high: return .cyan
         default: return .sea
@@ -130,9 +134,10 @@ private struct KeyView: View {
     var body: some View {
         ZStack {
             VStack(spacing:1) {
-                ControlGlyph(key:slot.key,size:min(22,height*0.39))
-                Text(slot.title).font(.system(size:min(13,height*0.24),weight:.medium)).lineLimit(1).minimumScaleFactor(0.65)
+                ControlGlyph(key:slot.action,size:min(22,height*0.39))
+                Text(title).font(.system(size:min(13,height*0.24),weight:.medium)).lineLimit(1).minimumScaleFactor(0.65)
                     .frame(maxWidth:max(1,width*0.83))
+                    .accessibilityIdentifier("drive-\(slot.key.rawValue)")
             }.foregroundStyle(lit || pressed ? color:Color.white)
         }
         .frame(width:width,height:height)
@@ -164,13 +169,8 @@ private struct KeyView: View {
                                 driver.panel = .layout
                             }
                         })
-            } else if slot.key == .cabPad {
-                Button { driver.toggleViews() } label: {
-                    Capsule().fill(.clear).contentShape(Capsule())
-                }
-                .buttonStyle(.plain).accessibilityLabel("驾驶舱预设视角").accessibilityIdentifier("cab-presets")
             } else if driver.canControl {
-                FingerSurface(label:slot.title,start:{_,_ in
+                FingerSurface(label:title,start:{_,_ in
                     pressed=true
                     driver.press(slot.key,down:true)
                 },end:{_,_ in
@@ -184,47 +184,36 @@ private struct KeyView: View {
     }
 }
 
-private struct CabViewPad: View {
+private struct CabViewStrip:View {
     @EnvironmentObject var driver:Driver
+    let layout:CockpitLayout
     var body:some View {
-        GeometryReader { geo in
-            let compact=geo.size.height<154
-            VStack(spacing:compact ? 4:7) {
-                HStack {
-                    Label("驾驶舱视角",systemImage:"steeringwheel").font(.footnote.bold())
-                    Spacer()
-                    Button {driver.toggleViews()} label:{Image(systemName:"xmark.circle.fill").font(.title3)}
-                        .accessibilityLabel("收起视角").buttonStyle(.plain)
-                }
-                ForEach(CabView.keypad.indices,id:\.self) { row in
-                    HStack(spacing:8) {
-                        ForEach(CabView.keypad[row]) { view in
-                            Button {driver.choose(view)} label:{
-                                HStack(spacing:6) {
-                                    Text("\(view.number)").font(.system(size:12,weight:.bold,design:.rounded))
-                                        .foregroundStyle(Color.sea)
-                                    ControlGlyph(key:view.key,size:compact ? 13:17)
-                                    Text(view.key.rawValue).font(.system(size:compact ? 12:14,weight:.semibold))
-                                        .lineLimit(1).minimumScaleFactor(0.75)
-                                }.frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain).controlGlass(tint:view == .ahead ? .sea : nil)
-                            .accessibilityLabel("\(view.key.rawValue)，小键盘 \(view.number)")
-                            .accessibilityIdentifier("view-\(view.number)")
-                        }
+        HStack(spacing:6) {
+            ForEach(CabView.leftToRight) { view in
+                let small=layout.viewWidth<59
+                Button {driver.choose(view)} label:{
+                    HStack(spacing:small ? 2:5) {
+                        ControlGlyph(key:view.key,size:small ? 13:16)
+                            .foregroundStyle(view == .ahead ? Color.sea:Color.white.opacity(0.88))
+                        Text(view.shortTitle)
+                            .font(.system(size:small ? 11:12,weight:.semibold))
+                            .lineLimit(1).minimumScaleFactor(0.72)
                     }
+                    .frame(width:CGFloat(layout.viewWidth),height:CGFloat(layout.stripHeight))
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .controlGlass(tint:view == .ahead ? .sea:nil)
+                .accessibilityLabel("\(view.key.rawValue)，小键盘 \(view.number)")
+                .accessibilityIdentifier("view-\(view.number)")
             }
-            .padding(.horizontal,12).padding(.vertical,compact ? 6:10)
-            .frame(width:geo.size.width,height:geo.size.height)
-            .background(Color.ocean,in:RoundedRectangle(cornerRadius:22))
-            .overlay(RoundedRectangle(cornerRadius:22).stroke(.white.opacity(0.16)))
         }
     }
 }
 
 private struct Cluster: View {
     @EnvironmentObject var driver: Driver
+    let dialWidth:CGFloat
     var gear:String {
         guard let d=driver.dash,driver.live else {return "—"}
         if d.gear == 0 {return "N"}
@@ -241,37 +230,54 @@ private struct Cluster: View {
         if !driver.active {return driver.detail.isEmpty ? "横握手机，轻点校准并开始":driver.detail}
         return driver.settings.autoCenter ? "滑动环视  ·  松手回正":"滑动环视  ·  双击回正"
     }
+    private func lamp(_ key:ActionKey,_ color:Color,_ size:CGFloat) -> some View {
+        ControlGlyph(key:key,size:size)
+            .foregroundStyle(driver.liveLamps & key.lamp != 0 ? color:Color.white.opacity(0.28))
+    }
+    private func instruments(_ h:CGFloat) -> some View {
+        let tiny=h<94
+        let compact=h<148
+        return VStack(spacing:0) {
+            if !tiny {
+                HStack(spacing:18) {
+                    lamp(.left,.sea,compact ? 13:17)
+                    lamp(.high,.cyan,compact ? 16:21)
+                    lamp(.park,.coral,compact ? 13:17)
+                    lamp(.right,.sea,compact ? 13:17)
+                }
+                Spacer(minLength:1)
+            }
+            HStack(spacing:tiny ? 6:14) {
+                if tiny {
+                    VStack(spacing:3) {lamp(.left,.sea,11);lamp(.high,.cyan,12)}
+                }
+                Text(speed).font(.system(size:min(82,max(23,h*0.38)),weight:.semibold,design:.rounded))
+                    .monospacedDigit().minimumScaleFactor(0.62).lineLimit(1)
+                VStack(alignment:.leading,spacing:0) {
+                    Text(gear).font(.system(size:tiny ? 12:compact ? 15:20,weight:.semibold,design:.rounded))
+                        .foregroundStyle(Color.amber).lineLimit(1)
+                    Text("km/h").font(.system(size:tiny ? 9:compact ? 11:13,weight:.medium)).foregroundStyle(.secondary)
+                }
+                if tiny {
+                    VStack(spacing:3) {lamp(.right,.sea,11);lamp(.park,.coral,12)}
+                }
+            }
+            Spacer(minLength:1)
+            SteeringGauge(value:driver.state.steering)
+                .frame(maxWidth:263).frame(height:tiny ? 10:compact ? 12:19)
+            Spacer(minLength:1)
+            Text(hint).font(.system(size:compact ? 11:13))
+                .foregroundStyle(.white.opacity(0.68)).lineLimit(1).minimumScaleFactor(0.72)
+        }
+        .padding(.vertical,tiny ? 1:compact ? 2:9)
+        .frame(width:dialWidth)
+        .allowsHitTesting(false)
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let h=geo.size.height
-            let compact=h<148
             ZStack {
-                VStack(spacing:0) {
-                    HStack(spacing:18) {
-                        Image(systemName:"arrow.left").foregroundStyle(driver.liveLamps&1 != 0 ? .sea:Color.white.opacity(0.26))
-                        ControlGlyph(key:.high,size:compact ? 17:21).foregroundStyle(driver.liveLamps&8 != 0 ? Color.cyan:Color.white.opacity(0.2))
-                        Image(systemName:"parkingsign.circle").foregroundStyle(driver.liveLamps&16 != 0 ? .coral:Color.white.opacity(0.2))
-                        Image(systemName:"arrow.right").foregroundStyle(driver.liveLamps&2 != 0 ? .sea:Color.white.opacity(0.26))
-                    }.font(.system(size:compact ? 13:17,weight:.semibold))
-                    Spacer(minLength:1)
-                    HStack(alignment:.center,spacing:16) {
-                        Text(speed).font(.system(size:min(82,max(32,h*0.39)),weight:.semibold,design:.rounded))
-                            .monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
-                        VStack(alignment:.leading,spacing:1) {
-                            Text(gear).font(.system(size:compact ? 15:20,weight:.semibold,design:.rounded)).foregroundStyle(Color.amber)
-                            Text("km/h").font(.system(size:compact ? 11:13,weight:.medium)).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength:1)
-                    SteeringGauge(value:driver.state.steering)
-                        .frame(maxWidth:263).frame(height:compact ? 12:19)
-                    Spacer(minLength:1)
-                    Text(hint).font(.system(size:compact ? 11:13))
-                        .foregroundStyle(.white.opacity(0.68)).lineLimit(1).minimumScaleFactor(0.75)
-                }
-                .padding(.vertical,compact ? 2:9)
-                .frame(maxWidth:.infinity)
-                .allowsHitTesting(false)
+                instruments(geo.size.height)
                 FingerSurface(label:"视角触控板",start:{_,_ in driver.lookStart()},
                     moved:{_,_,d in driver.glance(Double(d.x),Double(d.y))}, end:{p,tapped in driver.lookEnd(p,tapped:tapped)})
             }

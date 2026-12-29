@@ -14,7 +14,7 @@ struct ControlGlyph: View {
         case .engineBrake: fallback = "gearshape.fill"
         case .beacon: fallback = "lightbulb.fill"
         case .mirrors: fallback = "rectangle.split.2x1.fill"
-        case .cabPad: fallback = "square.grid.2x2.fill"
+        case .sideShortcut: fallback = "square.grid.2x2.fill"
         case .park: fallback = "p.circle"
         case .airHorn, .horn: fallback = "speaker.wave.3.fill"
         default: fallback = "circle.grid.2x2.fill"
