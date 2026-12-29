@@ -19,7 +19,7 @@ struct PairPanel: View {
                     }.pickerStyle(.segmented).onChange(of:ble){_,_ in issue=""}
                     HStack {
                         Circle().fill(driver.connected ? Color.sea:Color.amber).frame(width:8,height:8)
-                        Text(driver.message).font(.subheadline)
+                        Text(driver.message).font(.subheadline).fixedSize(horizontal:false,vertical:true)
                         Spacer()
                         if driver.connected || driver.searching {
                             Button("断开",role:.destructive) {driver.disconnect()}.buttonStyle(.borderless)
@@ -39,7 +39,7 @@ struct PairPanel: View {
                     Section {
                         Button {issue="";showScan=true} label:{Label("扫描电脑配对码",systemImage:"qrcode.viewfinder")}
                     } footer: {
-                        Text("在同一局域网下扫描 Windows 接收程序显示的二维码。首次使用请允许本地网络访问。")
+                        Text("在同一局域网下扫码，首次使用请允许本地网络访问。自动优先使用 UDP，收不到回复时尝试 TCP。切换网卡或刷新配对码后请重新扫码。")
                     }
                     Section("手动连接") {
                         TextField("接收程序显示的 IPv4 地址",text:$address).keyboardType(.decimalPad)

@@ -87,7 +87,12 @@ final class Driver: ObservableObject {
         settings.preferredBluetooth = false
         searching = true
         message = "正在连接 " + pair.address
-        link = LocalLink(pair,received: { [weak self] in self?.receive($0) },notice: { [weak self] in self?.message = $0 })
+        link = LocalLink(pair,received: { [weak self] dash,lane in
+            guard let self else {return}
+            let name="Wi-Fi · \(lane.rawValue)"
+            if self.transport != name {self.transport=name}
+            self.receive(dash)
+        },notice: { [weak self] in self?.message = $0 },lost:{ [weak self] in self?.lost() })
     }
     func bluetooth() {
         disconnect()
