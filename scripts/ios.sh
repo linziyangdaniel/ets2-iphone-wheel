@@ -43,6 +43,24 @@ echo "UI tests on iPhone Simulator $DEVICE"
 # Let the freshly provisioned simulator finish its first boot before XCTest
 # starts the application launch clock. This also works with an already booted phone.
 xcrun simctl bootstatus "$DEVICE" -b
-xcodebuild "${args[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" \
-  -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
-  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
+run_ui_tests() {
+  xcodebuild "${args[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" \
+    -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
+    CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
+}
+
+# A cold runner can time out loading accessibility before XCTest starts.
+# Retry that startup failure once on the warm device. Never retry a test case.
+if run_ui_tests 2>&1 | tee "$BUILD/ui.log"; then
+  exit 0
+else
+  status=$?
+fi
+if grep -Fq 'Timed out waiting for AX loaded notification' "$BUILD/ui.log" &&
+   ! grep -Eq 'Test Case |Test case .+ (passed|failed)' "$BUILD/ui.log"; then
+  echo "Simulator accessibility timed out before testing. Retrying initialization once."
+  xcrun simctl bootstatus "$DEVICE" -b
+  run_ui_tests
+else
+  exit "$status"
+fi
