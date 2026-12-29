@@ -35,6 +35,12 @@ function Write-RunChange([string] $Text) {
         $script:last = $Text
     }
 }
+function Get-RunBackoff([int]$Attempts) {
+    # A transport outage is not a workflow failure. Retry within the caller's
+    # overall timeout, capping the delay even during a long outage.
+    if ($Attempts -ge 5) { return 120 }
+    return 5 * [Math]::Pow(2,$Attempts)
+}
 function Get-RunDelay([long]$Now, $Remaining, $ResetAt, $RetryAfter, [double]$Baseline) {
     # A public, anonymous API client shares a 60-request hourly budget with its IP.
     # Leave room for other clients and spread requests across the whole reset window.
@@ -52,13 +58,13 @@ while ($elapsed.Elapsed.TotalMinutes -lt $TimeoutMinutes) {
     $response = $null
     try {
         $response = Invoke-WebRequest -Uri $endpoint -Headers $headers -TimeoutSec 25 -SkipHttpErrorCheck
-    } catch {
-        if (++$retries -ge 6) { throw }
+    } catch [System.Net.Http.HttpRequestException], [System.IO.IOException], [System.Net.WebException], [System.OperationCanceledException] {
+        $retries++
         Write-RunChange 'GitHub connection interrupted. Retrying with backoff.'
     }
     $delay = 75
     if (!$response) {
-        $delay = [Math]::Min(120,5*[Math]::Pow(2,$retries))
+        $delay = Get-RunBackoff $retries
     } else {
         $code = [int]$response.StatusCode
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -93,9 +99,9 @@ while ($elapsed.Elapsed.TotalMinutes -lt $TimeoutMinutes) {
             Write-RunChange 'GitHub asked the client to back off.'
             $delay = 90
         } elseif ($code -ge 500 -or $code -eq 408) {
-            if (++$retries -ge 6) { throw "GitHub HTTP $code for $link" }
+            $retries++
             Write-RunChange "Temporary GitHub HTTP $code. Retrying."
-            $delay = [Math]::Min(120,5*[Math]::Pow(2,$retries))
+            $delay = Get-RunBackoff $retries
         } else {
             throw "GitHub HTTP $code. Check that the run exists in the public repository. $link"
         }
