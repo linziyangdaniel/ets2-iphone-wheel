@@ -40,6 +40,9 @@ if not phones:
 print(max(phones, key=lambda x:(x[0], "Pro" in x[1]["name"], x[1]["name"]))[1]["udid"])
 ')"
 echo "UI tests on iPhone Simulator $DEVICE"
+# Let the freshly provisioned simulator finish its first boot before XCTest
+# starts the application launch clock. This also works with an already booted phone.
+xcrun simctl bootstatus "$DEVICE" -b
 xcodebuild "${args[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" \
   -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
