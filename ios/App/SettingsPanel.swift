@@ -323,6 +323,8 @@ struct SettingsPanel: View {
                     default: bindings
                     }
                 }
+                // Start each category at the top with its own set of native rows.
+                .id(page)
             }.navigationTitle("驾驶设置").navigationBarTitleDisplayMode(.inline)
                 .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
         }.tint(.sea)
@@ -345,11 +347,6 @@ struct SettingsPanel: View {
     }
     @ViewBuilder var camera:some View {
         Section {
-            Toggle("显示舱内视角栏",isOn:$driver.settings.viewStripVisible)
-        } footer:{
-            Text("六个预设按方向排在仪表下方。隐藏后可使用更大的滑动区。")
-        }
-        Section {
             Picker("松手后",selection:$driver.settings.autoCenter) {
                 Text("保持视角").tag(false)
                 Text("平滑回正").tag(true)
@@ -359,6 +356,11 @@ struct SettingsPanel: View {
             Toggle("反转上下",isOn:$driver.settings.invertY)
         } header: {Text("中央滑动区")} footer:{
             Text("两种模式都支持双击回正。把 vJoy 的 Rx、Ry 分别绑定为水平和垂直视角，将 32 号按钮绑定为驾驶室向前看。")
+        }
+        Section {
+            Toggle("显示舱内视角栏",isOn:$driver.settings.viewStripVisible)
+        } footer:{
+            Text("六个预设按方向排在仪表下方。隐藏后可使用更大的滑动区。")
         }
     }
     @ViewBuilder var feedback:some View {
@@ -388,6 +390,7 @@ struct SettingsPanel: View {
         } header:{Text("驾驶页快捷键")} footer:{Text("收起一排会释放空间给踏板和仪表，按键布局会保留。")}
         Section {
             Toggle("显示舱内视角栏",isOn:$driver.settings.viewStripVisible)
+                .accessibilityIdentifier("settings-view-strip")
             Toggle("显示左侧快捷键",isOn:$driver.settings.shortcutVisible)
             Toggle("显示 Enter",isOn:$driver.settings.enterVisible)
             LabeledContent {

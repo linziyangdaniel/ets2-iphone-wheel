@@ -20,13 +20,16 @@ final class CockpitTests: XCTestCase {
         XCTAssertTrue(views[0].waitForExistence(timeout:12))
         XCTAssertEqual(left.label,"地图")
         XCTAssertEqual(enter.label,"Enter")
+        let firstY=views[0].frame.midY
+        let sideBottom=max(left.frame.maxY,enter.frame.maxY)
         var previous:CGFloat=0
         for view in views {
             XCTAssertTrue(view.isHittable)
-            XCTAssertGreaterThan(view.frame.minX,previous)
-            XCTAssertEqual(view.frame.midY,views[0].frame.midY,accuracy:2)
-            XCTAssertGreaterThan(view.frame.minY,left.frame.maxY)
-            previous=view.frame.maxX
+            let frame=view.frame
+            XCTAssertGreaterThan(frame.minX,previous)
+            XCTAssertEqual(frame.midY,firstY,accuracy:2)
+            XCTAssertGreaterThan(frame.minY,sideBottom)
+            previous=frame.maxX
         }
         tap(views[2])
         XCTAssertTrue(views[3].isHittable)
@@ -44,6 +47,8 @@ final class CockpitTests: XCTestCase {
         XCTAssertTrue(center.isSelected)
         tap(app.segmentedControls.buttons["触感"])
         XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 6))
+        tap(app.segmentedControls.buttons["按键"])
+        XCTAssertTrue(app.switches["settings-view-strip"].firstMatch.waitForExistence(timeout: 8))
         tap(app.navigationBars.buttons["完成"])
         tap(app.buttons["编辑按键布局"])
         tap(app.buttons["edit-slots"])
