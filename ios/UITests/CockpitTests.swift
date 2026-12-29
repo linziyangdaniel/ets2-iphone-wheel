@@ -102,14 +102,13 @@ final class CockpitTests: XCTestCase {
         tap(app.navigationBars.buttons["完成"])
         tap(app.buttons["编辑按键布局"])
         tap(app.buttons["edit-slots"])
-        tap(app.buttons["slot-左侧快捷键"])
-        let reset=app.buttons["恢复全部布局和映射"]
-        if !reset.isHittable {app.swipeUp()}
-        tap(reset)
+        tap(app.buttons["reset-layout"])
         tap(app.buttons["恢复默认值"])
         tap(app.navigationBars.buttons["完成"])
         tap(app.buttons["finish-layout"])
         XCTAssertTrue(left.waitForExistence(timeout:6))
         XCTAssertEqual(left.label,"地图")
+        XCTAssertTrue(views[0].isHittable)
+        XCTAssertEqual(enter.label,"Enter")
     }
 }

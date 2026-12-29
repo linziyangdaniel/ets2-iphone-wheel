@@ -52,12 +52,13 @@ struct SlotPanel:View {
     @EnvironmentObject var driver:Driver
     @Environment(\.dismiss) private var dismiss
     @State private var detail:Bool
+    @State private var reset=false
     init(detail:Bool) { _detail=State(initialValue:detail) }
 
     var body:some View {
         NavigationStack {
             Group {
-                if detail { SlotEditor(index:driver.selected) }
+                if detail { SlotEditor(index:driver.selected,reset:$reset) }
                 else {
                     KeyLibrary { index in
                         driver.selected=index
@@ -68,15 +69,22 @@ struct SlotPanel:View {
             .navigationTitle(detail ? "编辑按键" : "按键库")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if detail {
-                    ToolbarItem(placement:.cancellationAction) {
+                ToolbarItem(placement:.cancellationAction) {
+                    if detail {
                         Button { detail=false } label:{ Label("按键库",systemImage:"chevron.left") }
                             .accessibilityIdentifier("back-to-keys")
+                    } else {
+                        Button {reset=true} label:{Label("重置布局",systemImage:"arrow.counterclockwise")}
+                            .accessibilityIdentifier("reset-layout")
                     }
                 }
                 ToolbarItem(placement:.confirmationAction) { Button("完成"){dismiss()} }
             }
         }.tint(.sea).presentationDetents([.large])
+        .confirmationDialog("恢复全部按键的位置、大小、名称、显示状态和映射？",isPresented:$reset,titleVisibility:.visible) {
+            Button("恢复默认值",role:.destructive){driver.settings.resetLayout()}
+            Button("取消",role:.cancel){}
+        }
     }
 }
 
@@ -136,7 +144,7 @@ private struct KeyLibrary:View {
 private struct SlotEditor:View {
     @EnvironmentObject var driver:Driver
     let index:Int
-    @State private var reset=false
+    @Binding var reset:Bool
     @State private var mapping=false
     private var item:Slot {driver.settings.slots[index]}
 
@@ -191,10 +199,6 @@ private struct SlotEditor:View {
             }
         }
         .sheet(isPresented:$mapping) { MappingPicker(index:index).environmentObject(driver) }
-        .confirmationDialog("恢复所有按钮的位置、大小和映射？",isPresented:$reset,titleVisibility:.visible) {
-            Button("恢复默认值",role:.destructive){driver.settings.resetLayout()}
-            Button("取消",role:.cancel){}
-        }
     }
 }
 
