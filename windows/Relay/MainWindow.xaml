@@ -193,6 +193,7 @@
                 <Grid>
                     <TextBlock x:Name="ToolsLabel" Style="{StaticResource Secondary}" VerticalAlignment="Center" Text="切换连接后，请在 iPhone 上重新校准。"/>
                     <StackPanel x:Name="Tools" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                        <Button x:Name="BindKeysButton" Click="BindGameKeys" Content="绑定欧卡按键"/>
                         <Button Click="ShowGuide" Content="按键说明"/>
                         <Button Click="Joystick" Content="游戏控制器"/>
                         <Button Click="Install" Content="安装遥测插件"/>

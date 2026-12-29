@@ -19,6 +19,7 @@ public sealed partial class MainWindow
         try
         {
             await CheckWifi();
+            CheckProfiles();
             for(int theme=1;theme<=2;theme++)
             {
                 string hex=theme==1?"008272":"7AC9FA";
@@ -60,10 +61,30 @@ public sealed partial class MainWindow
             catch(Exception ex) {probe=ex.Message;}
             File.WriteAllText("Wheel-check.txt","UI OK\n"+probe+
                 "\nPASS theme preview, cancel, persistence, resizing and transparent logo"+
-                "\nPASS WinUI startup, UDP and TCP pairing plus QR refresh on loopback");
+                "\nPASS WinUI startup, UDP and TCP pairing plus QR refresh on loopback"+
+                "\nPASS binding tools layout and active profile discovery");
         }
         catch(Exception ex) {App.DiagnosticFailure(ex);}
         finally {Close();}
+    }
+
+    private static void CheckProfiles()
+    {
+        // No access to installed games or real user profiles in --check.
+        var temp=Directory.CreateTempSubdirectory("Wheel-profiles-");
+        try
+        {
+            foreach(var kind in new[]{"profiles","steam_profiles","profiles(1.60).bak","steam_profiles_backup"})
+            {
+                var dir=temp.CreateSubdirectory(Path.Combine(kind,"54657374"));
+                File.WriteAllText(Path.Combine(dir.FullName,"controls.sii"),"test");
+                File.WriteAllText(Path.Combine(dir.FullName,"controls.sii.wheel-01.bak"),"backup");
+            }
+            var files=ActiveControls(temp.FullName).ToArray();
+            if(files.Length!=2 || files.Any(f=>f.Name!="controls.sii" || !ProfileLabel(f).StartsWith("Test ")))
+                throw new InvalidOperationException("Binding tools included the wrong profiles.");
+        }
+        finally {temp.Delete(true);}
     }
 
     private async Task CheckWifi()
@@ -128,6 +149,9 @@ public sealed partial class MainWindow
             Root.Width=width;
             await Task.Delay(90);
             Root.UpdateLayout();
+            if(!BindKeysButton.IsLoaded || BindKeysButton.ActualWidth<65 || Tools.ActualWidth>Cards.ActualWidth ||
+               (ToolsLabel.Visibility==Visibility.Visible && Tools.ActualWidth+ToolsLabel.DesiredSize.Width>Cards.ActualWidth))
+                throw new InvalidOperationException($"Binding tools overlap at {width}.");
             foreach(var section in new FrameworkElement[]{Header,Cards})
             {
                 var x=section.TransformToVisual(Root).TransformPoint(new Windows.Foundation.Point(0,0)).X;

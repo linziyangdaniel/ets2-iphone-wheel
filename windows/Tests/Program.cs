@@ -61,3 +61,4 @@ var bump = tel.Update(s with { Time=1010,Left=.026f },1011);
 var hit = tel.Update(s with { Time=1020,Az=29 },1021);
 Check(bump.BumpId==1 && bump.Bump>0 && hit.ImpactId==1 && hit.Impact>0,"separate suspension and impact");
 Check(!tel.Update(s,1600).Live && !tel.Update(s with { Paused=true },1025).Live,"stale and paused data");
+BindingChecks.Run(Check);

@@ -96,6 +96,12 @@ await Exchange(Frame(false,1));
 var armed=await Exchange(Frame(true,2));
 Check((armed[1]&13)==5 && device.Current==Output.Idle,"explicit arming with neutral inputs");
 Check((armed[1]&32)!=0,"receiver advertises keyboard support");
+var tapped=Frame(true,2);
+BinaryPrimitives.WriteUInt32LittleEndian(tapped.AsSpan(14),1u<<10);
+await Exchange(tapped);
+await Exchange(Frame(true,2));
+Check(device.Current.Buttons==0 && engine.Inspect().RecentButtons==1u<<10,
+    "released horn remains visible in diagnostics without holding the input");
 var keyed=Frame(true,2);
 keyed[1]=27;
 var blockedKeys=await Exchange(keyed);
@@ -129,6 +135,7 @@ Check(result.X==8192 && result.Y>30000 && result.Z>4096 && result.Rx>20000 && re
     && result.Buttons==0x80000400,"wire to five axes, horn and view reset");
 await WaitFor(()=>device.Current.Buttons==1024,"view reset releases independently");
 await WaitFor(()=>device.Current==Output.Idle && engine.Inspect().Peer==null,"silence releases every control");
+Check(engine.Inspect().RecentButtons==0,"disconnect clears recent key diagnostics");
 Check(keys.Events.ToArray()[^1]==-28,"timeout releases interaction key");
 var old=await Exchange(active);
 var newToken=BinaryPrimitives.ReadUInt32LittleEndian(old.AsSpan(4));
@@ -151,6 +158,15 @@ engine.Receive(next,"BLE",Frame(false,3));
 engine.Receive(next,"BLE",Frame(true,4));
 engine.EmergencyStop(epoch);
 Check(engine.Inspect().Driving,"late BLE disconnect cannot stop a new transport");
+for(int i=0;i<31;i++)
+{
+    var pressButton=Frame(true,4);
+    BinaryPrimitives.WriteUInt32LittleEndian(pressButton.AsSpan(14),1u<<i);
+    engine.Receive(next,"BLE",pressButton);
+    Check(device.Current.Buttons==1u<<i,$"button {i+1} reaches its individual vJoy bit for {TruckBindings.Actions[i]}");
+    engine.Receive(next,"BLE",Frame(true,4));
+    if(device.Current.Buttons!=0) throw new Exception("Button did not release");
+}
 device.FailWrites=true;
 engine.Receive(next,"BLE",Frame(true,4,140));
 Check(!engine.Inspect().Ready && !engine.Inspect().Driving,"output failure releases device");

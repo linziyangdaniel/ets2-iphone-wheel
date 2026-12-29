@@ -20,7 +20,7 @@
     <AssemblyName>WheelRelay</AssemblyName>
     <RootNamespace>WheelRelay</RootNamespace>
     <ApplicationIcon>Wheel.ico</ApplicationIcon>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Wheel.ico" CopyToOutputDirectory="PreserveNewest" />

@@ -89,7 +89,7 @@ public sealed partial class MainWindow : Window
         EscapeHint.Visibility=AppearanceLabel.Visibility=stack?Visibility.Collapsed:Visibility.Visible;
         ToolsLabel.Visibility=stack?Visibility.Collapsed:Visibility.Visible;
         Tools.HorizontalAlignment=stack ? HorizontalAlignment.Center:HorizontalAlignment.Right;
-        Tools.Orientation=narrow?Orientation.Vertical:Orientation.Horizontal;
+        Tools.Orientation=w<480?Orientation.Vertical:Orientation.Horizontal;
         Commands.Orientation=w<320?Orientation.Vertical:Orientation.Horizontal;
         PairingCard.Padding=DrivingCard.Padding=new Thickness(narrow?12:22);
     }
@@ -245,9 +245,9 @@ public sealed partial class MainWindow : Window
     private async void ShowGuide(object sender,RoutedEventArgs e)
     {
         await Prompt("欧卡按键说明",
-            "在 vJoy 中启用 X、Y、Z、Rx、Ry 和 32 个按钮。在欧卡的控制设置中依次绑定转向、油门、刹车、水平与垂直视角。按键 32 留给视角回正。\n\n"+
-            "Enter 用于互动。驾驶舱视角按小键盘排列。\n7 左前　8 中间　9 右前\n4 左侧　5 正前　6 右侧\n\n"+
-            "启用 vJoy 并在手机上校准后，切回欧卡窗口使用。改过键位时请在游戏中核对绑定。切出欧卡会释放键盘按键。");
+            "在欧卡中选择 vJoy Device 并绑定五个轴。退出游戏后点「绑定欧卡按键」，可按手机默认编号配置按钮 1 至 31 及回正按钮 32。\n\n"+
+            "校准后，点按手机按钮可在驾驶面板看到编号。松手后「最近按键」保留 2 秒。手机上改过编号时，请同步修改游戏绑定。\n\n"+
+            "Enter 用于互动。舱内视角从左到右对应小键盘 4、7、5、8、9、6。只有欧卡在前台时才会发送这些键盘按键。");
     }
 
     private async void Bluetooth(object sender,RoutedEventArgs e)
@@ -331,8 +331,9 @@ public sealed partial class MainWindow : Window
         };
         KeyStatus.Text=a.KeyBlocked?"请切回欧卡前台，松开后再次按键":
             f.Keys==default?"Enter 和小键盘视角仅在欧卡前台生效":("键盘  "+(f.Keys.Enter?"Enter   ":"")+view);
-        var active=Enumerable.Range(1,31).Where(i=>(f.Buttons&(1u<<(i-1)))!=0);
-        Controls.Text=$"视角  {f.Pan} / {f.Tilt}    ·    按键  "+(f.Buttons==0?"—":string.Join(", ",active));
+        var active=Enumerable.Range(1,32).Where(i=>(a.RecentButtons&(1u<<(i-1)))!=0);
+        var label=f.Buttons==0 && a.RecentButtons!=0?"最近按键":"按键";
+        Controls.Text=$"视角  {f.Pan} / {f.Tilt}    ·    {label}  "+(a.RecentButtons==0?"—":string.Join(", ",active));
         Stats.Text=a.Peer==null?"尚未接收数据":$"{a.Peer}   ·   {frequency} Hz   ·   跳帧 {a.Skips}";
     }
     private void Joystick(object sender,RoutedEventArgs e)

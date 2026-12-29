@@ -49,7 +49,7 @@ sealed class VirtualWheel : IWheelOutput
     {
         if (!vJoyEnabled()) throw new InvalidOperationException("vJoy 驱动已禁用。");
         int status=GetVJDStatus(Id);
-        if (status==2) throw new InvalidOperationException("设备 1 被占用，请先退出 SteerWave 等控制程序。");
+        if (status==2) throw new InvalidOperationException("vJoy 设备 1 已被占用。请先在其他接收器窗口释放设备，或退出正在使用它的控制程序。");
         if (status!=0 && status!=1) throw new InvalidOperationException("找不到 vJoy 设备 1。");
         for (uint axis=0x30; axis<=0x34; axis++)
             if (!GetVJDAxisExist(Id,axis)) throw new InvalidOperationException("请配置 vJoy 设备 1 的 X、Y、Z、Rx、Ry 轴。");

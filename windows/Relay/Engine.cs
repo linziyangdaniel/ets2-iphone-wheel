@@ -2,7 +2,7 @@ using Wheel.Core;
 
 namespace WheelRelay;
 
-readonly record struct Activity(string Device, bool Ready, string? Peer, InputFrame Frame, bool Driving, Truck Truck, long Packets, long Skips, bool KeyBlocked);
+readonly record struct Activity(string Device, bool Ready, string? Peer, InputFrame Frame, bool Driving, Truck Truck, long Packets, long Skips, bool KeyBlocked, uint RecentButtons);
 sealed class Engine : IDisposable
 {
     private readonly Session session=new();
@@ -17,6 +17,8 @@ sealed class Engine : IDisposable
     private int ticking;
     private int generation;
     private long nextSample;
+    private long lastPress;
+    private uint recentButtons;
     public int Generation {get {lock(gate) return generation;}}
 
     public Engine(IWheelOutput? output=null, TruckReader? telemetry=null, IGameKeyboard? keys=null)
@@ -64,11 +66,20 @@ sealed class Engine : IDisposable
     }
     void Apply(long now)
     {
+        if(!session.Driving) recentButtons=0;
         if (!wheel.Ready) { keyboard.Apply(default); return; }
         try
         {
-            if (wheel.Write(session.Current(now)))
+            var output=session.Current(now);
+            if (wheel.Write(output))
             {
+                // A short horn tap can fall between two 70 ms UI refreshes.
+                // Remember successful output for the display only, never for vJoy.
+                if(output.Buttons!=0)
+                {
+                    recentButtons=output.Buttons;
+                    lastPress=now;
+                }
                 keyboard.Apply(session.Driving ? session.Last.Keys : default);
                 return;
             }
@@ -76,6 +87,7 @@ sealed class Engine : IDisposable
         }
         catch (Exception ex) {device=ex.Message;}
         session.Stop();
+        recentButtons=0;
         keyboard.Apply(default);
         wheel.Dispose();
     }
@@ -123,7 +135,8 @@ sealed class Engine : IDisposable
     }
     public Activity Inspect()
     {
-        lock(gate) return new(device,wheel.Ready,session.Peer, session.Last,session.Driving,truck,session.Accepted,session.Missing,keyboard.Blocked);
+        lock(gate) return new(device,wheel.Ready,session.Peer, session.Last,session.Driving,truck,session.Accepted,
+            session.Missing,keyboard.Blocked,session.Driving && Environment.TickCount64-lastPress<2000 ? recentButtons : 0);
     }
     public void Dispose()
     {
