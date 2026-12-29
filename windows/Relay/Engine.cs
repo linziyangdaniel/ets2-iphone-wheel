@@ -1,6 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
-using System.Security.Cryptography;
 using Wheel.Core;
 
 namespace WheelRelay;
@@ -14,7 +11,7 @@ sealed class Engine : IDisposable
     private readonly CabKeyOutput keyboard;
     private readonly TruckReader reader;
     private readonly System.Threading.Timer timer;
-    private string device="尚未启用";
+    private string device="vJoy 尚未启用";
     private Truck truck;
     private bool closed;
     private int ticking;
@@ -111,6 +108,15 @@ sealed class Engine : IDisposable
             return true; // Also answer an authenticated hello with our current challenge.
         }
     }
+    public void EndStream(int epoch,string peer)
+    {
+        lock(gate)
+        {
+            if(closed || epoch!=generation || session.Peer!=peer) return;
+            session.Reset();
+            Apply(Environment.TickCount64);
+        }
+    }
     public byte[]? Reply(int epoch)
     {
         lock(gate) return !closed && generation==epoch ? session.Reply(wheel.Ready,truck,keyboard.Blocked) : null;
@@ -123,47 +129,4 @@ sealed class Engine : IDisposable
     {
         lock(gate) {closed=true;timer.Dispose();Release();reader.Dispose();}
     }
-}
-
-sealed class LanLink : IDisposable
-{
-    private readonly UdpClient udp;
-    private readonly byte[] key=RandomNumberGenerator.GetBytes(16);
-    private readonly CancellationTokenSource stop=new();
-    public string Code => Convert.ToHexString(key);
-    public string Payload { get; }
-    public IPEndPoint Address { get; }
-    public LanLink(IPAddress ip, Engine engine, Action<string> error, int port=Wire.Port)
-    {
-        udp=new UdpClient(new IPEndPoint(ip,port));
-        Address=(IPEndPoint)udp.Client.LocalEndPoint!;
-        Payload=$"ETS2W1|{ip}|{Code}";
-        int epoch=engine.Generation;
-        var ct=stop.Token;
-        _=Task.Run(async ()=>
-        {
-            long lastSent=-100;
-            try
-            {
-                while (!ct.IsCancellationRequested)
-                {
-                    UdpReceiveResult message;
-                    try { message=await udp.ReceiveAsync(ct); }
-                    catch(SocketException e) when (e.SocketErrorCode==SocketError.ConnectionReset) {continue;}
-                    if (!Wire.Authenticate(message.Buffer,key)) continue;
-                    if (!engine.Receive(epoch,message.RemoteEndPoint.ToString(),message.Buffer.AsSpan(0,Wire.Length))) continue;
-                    long now=Environment.TickCount64;
-                    if (now-lastSent<38) continue;
-                    lastSent=now;
-                    if(engine.Reply(epoch) is not { } reply) break;
-                    await udp.SendAsync(Wire.Sign(reply,key),message.RemoteEndPoint,ct);
-                }
-            }
-            catch(Exception e) when (e is SocketException or ObjectDisposedException or OperationCanceledException)
-            {
-                if (!ct.IsCancellationRequested) error(e.Message);
-            }
-        });
-    }
-    public void Dispose() {stop.Cancel();udp.Dispose();stop.Dispose();}
 }

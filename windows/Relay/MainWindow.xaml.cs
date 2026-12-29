@@ -1,7 +1,5 @@
 using System.Diagnostics;
-using System.Net;
 using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
@@ -22,7 +20,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly Engine engine=new();
     private readonly DispatcherTimer redraw=new(){Interval=TimeSpan.FromMilliseconds(70)};
-    private readonly List<IPAddress> adapters=[];
+    private readonly List<LanAdapter> adapters=[];
     private readonly List<Nearby> phones=[];
     private LanLink? lan;
     private BluetoothLink? ble;
@@ -41,7 +39,6 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar=true;
         SetTitleBar(DragArea);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"Wheel.ico"));
-        Brand.Source=new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Brand.png")));
         var area=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Primary).WorkArea;
         double scale=GetDpiForWindow(WindowNative.GetWindowHandle(this))/96.0;
         int width=Math.Min((int)(1024*scale),area.Width), height=Math.Min((int)(768*scale),area.Height);
@@ -112,9 +109,24 @@ public sealed partial class MainWindow : Window
         phones.Clear();
         Phones.Items.Clear();
         QR.Source=null;
+        Address.Text="";
+        LanStatus.Text="";
+        PairButton.IsEnabled=DiagnosticButton.IsEnabled=false;
     }
-    private void Wifi(object sender,RoutedEventArgs args)
+    private void Wifi(object sender,RoutedEventArgs args)=>ActivateWifi();
+    private void ActivateWifi()
     {
+        if(lan!=null && WifiBox.Visibility==Visibility.Visible)
+        {
+            // Clicking the selected toggle must not invalidate a scanned code.
+            Mode(false);
+            return;
+        }
+        ReloadLan();
+    }
+    private void ReloadLan()
+    {
+        var prior=lan?.Address.Address;
         ResetLinks();
         Mode(false);
         configuring=true;
@@ -122,33 +134,37 @@ public sealed partial class MainWindow : Window
         Network.Items.Clear();
         try
         {
-            var entries=NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n=>n.OperationalStatus==OperationalStatus.Up && n.NetworkInterfaceType!=NetworkInterfaceType.Loopback)
-                .OrderByDescending(n=>n.GetIPProperties().GatewayAddresses.Count>0)
-                .SelectMany(n=>n.GetIPProperties().UnicastAddresses
-                    .Where(ip=>ip.Address.AddressFamily==AddressFamily.InterNetwork && !ip.Address.ToString().StartsWith("169.254."))
-                    .Select(ip=>(IP:ip.Address,n.Name)));
-            foreach(var a in entries)
-            {
-                adapters.Add(a.IP);
-                Network.Items.Add($"{a.IP}   ·   {a.Name}");
-            }
+            if(checkMode) adapters.Add(new(System.Net.IPAddress.Loopback,"Wi-Fi",NetworkInterfaceType.Loopback,false,false,8));
+            else adapters.AddRange(LanAdapter.Available());
+            foreach(var a in adapters) Network.Items.Add(a.Label);
+            int selected=adapters.FindIndex(a=>a.IP.Equals(prior));
+            if(adapters.Count!=0) Network.SelectedIndex=Math.Max(0,selected);
         }
-        catch(NetworkInformationException e){Hint.Text=e.Message;}
-        configuring=false;
-        if(Network.Items.Count!=0) Network.SelectedIndex=0;
-        else {Address.Text="未找到可用网络";Hint.Text="请接入本地网络或切换至蓝牙。";}
+        catch(NetworkInformationException ex)
+        {
+            Address.Text="获取网卡失败";
+            Hint.Text=ex.Message;
+            return;
+        }
+        finally {configuring=false;}
+        if(adapters.Count==0)
+        {
+            Address.Text="未找到可用网络";
+            Hint.Text="请接入本地网络或切换至蓝牙。";
+            return;
+        }
+        ListenSelected();
     }
     private void RefreshNetwork(object sender,RoutedEventArgs e)
     {
         if(BleBox.Visibility==Visibility.Visible) Bluetooth(sender,e);
-        else Wifi(sender,e);
+        else ReloadLan();
     }
     static BitmapImage RenderCode(string payload)
     {
         using var qr=QRCodeGenerator.GenerateQrCode(payload,QRCodeGenerator.ECCLevel.M);
         using var image=new PngByteQRCode(qr);
-        using var stream=new MemoryStream(image.GetGraphic(6));
+        using var stream=new MemoryStream(image.GetGraphic(10));
         var source=new BitmapImage();
         using var input=stream.AsRandomAccessStream();
         source.SetSource(input);
@@ -156,18 +172,50 @@ public sealed partial class MainWindow : Window
     }
     private void InterfaceChanged(object sender,SelectionChangedEventArgs e)
     {
-        if(configuring || Network.SelectedIndex<0 || Network.SelectedIndex>=adapters.Count) return;
-        var selected=adapters[Network.SelectedIndex];
+        if(!configuring && !closed && WifiBox.Visibility==Visibility.Visible) ListenSelected();
+    }
+    private void ListenSelected()
+    {
+        int index=Network.SelectedIndex;
+        if(index<0 || index>=adapters.Count) return;
+        var selected=adapters[index];
+        if(lan?.Address.Address.Equals(selected.IP)==true) return;
         ResetLinks();
         try
         {
-            int epoch=engine.Generation;
-            lan=new LanLink(selected,engine,msg=>Post(epoch,()=>Hint.Text=msg));
-            Address.Text=selected.ToString();
+            lan=new LanLink(selected.IP,engine,checkMode?0:Wire.Port);
+            Address.Text=lan.Address.Address.ToString();
             QR.Source=RenderCode(lan.Payload);
-            Hint.Text="两端连接同一局域网，用掌舵 App 扫码。请勿分享二维码，刷新后旧码失效。";
+            PairButton.IsEnabled=DiagnosticButton.IsEnabled=true;
+            LanStatus.Text=$"{lan.Channels} · {lan.Address.Port} · 等待手机";
+            Hint.Text=lan.Health.UdpIssue!=null ? "UDP 不可用。请关闭其他接收器后刷新，或使用 0.2.1 及以上的手机端尝试 TCP。":
+                lan.Health.TcpIssue!=null ? "TCP 备用通道不可用。可以用 UDP 配对，点诊断按钮查看详情。":
+                selected.Virtual ? "这是虚拟网卡。请优先选择手机所在网络的 WLAN 或以太网。":
+                "同一局域网下扫码。请勿分享，刷新后旧码失效。";
         }
-        catch(Exception ex) { Address.Text="监听失败"; Hint.Text=ex.Message; }
+        catch(Exception ex)
+        {
+            ResetLinks();
+            Address.Text="监听失败";
+            Hint.Text=ex.Message;
+        }
+    }
+    private async void ShowNetworkStatus(object sender,RoutedEventArgs args)
+    {
+        if(lan==null) return;
+        var health=lan.Health;
+        var linked=engine.Inspect().Peer!=null;
+        string tips=linked?"手机已完成配对。操作前请启用 vJoy 并校准。":
+            health.Invalid>0 && health.Authenticated==0?"收到的数据与当前配对码不匹配，请扫描电脑上现在显示的二维码。":
+            health.Replies>0?"电脑已回包。若连接没有恢复，请检查手机所在网络和电脑的回程网络，刷新后重新扫码。":
+            health.Authenticated>0?"手机已联系到电脑。请查看下面的监听状态并刷新后重试。":
+            "请检查手机的本地网络权限，确认两端在互通的局域网，并检查 Windows 防火墙中当前程序的入站权限。访客网络可能限制设备间通信。";
+        var message=$"{lan.Address}   ·   {health.Summary(linked)}\n\n"+
+            $"UDP 数据包   {health.Datagrams}      TCP 连接   {health.Streams}\n"+
+            $"验证通过   {health.Authenticated}      配对码不符   {health.Invalid}\n"+
+            $"已发送回复   {health.Replies}\n\n"+
+            $"UDP   {health.UdpIssue??"监听中"}\nTCP   {health.TcpIssue??"监听中"}\n\n{tips}";
+        await Prompt("Wi-Fi 连接诊断",new TextBlock {Text=message,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true});
     }
     void Post(int epoch,Action action)
     {
@@ -245,6 +293,12 @@ public sealed partial class MainWindow : Window
     private void Draw()
     {
         var a=engine.Inspect();
+        if(lan!=null)
+        {
+            var health=lan.Health;
+            var status=$"{lan.Channels} · {lan.Address.Port} · {health.Summary(a.Peer!=null)}";
+            if(LanStatus.Text!=status) LanStatus.Text=status;
+        }
         long now=Environment.TickCount64;
         if(now-previous>=1000)
         {

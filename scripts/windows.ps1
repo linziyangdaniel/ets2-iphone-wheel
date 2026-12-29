@@ -9,7 +9,7 @@ if ($NoRestore) { $opts += '--no-restore' }
 dotnet publish windows/Relay -c Release -r win-x64 --self-contained true -p:DebugType=None -o artifacts/receiver @opts
 if ($LASTEXITCODE) {throw 'Receiver build failed'}
 $binary=(Resolve-Path 'artifacts/receiver/WheelRelay.exe').Path
-foreach ($name in 'WheelRelay.pri','App.xbf','MainWindow.xbf','Microsoft.ui.xaml.dll','Brand.png','Wheel.ico') {
+foreach ($name in 'WheelRelay.pri','App.xbf','MainWindow.xbf','Microsoft.ui.xaml.dll','Wheel.ico') {
     if (!(Test-Path -LiteralPath "artifacts/receiver/$name" -PathType Leaf)) {throw "Missing WinUI asset $name"}
 }
 $work=New-Item -ItemType Directory -Force -Path .work

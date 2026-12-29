@@ -11,6 +11,8 @@
   <ItemGroup>
     <ProjectReference Include="../Wheel.Core/Wheel.Core.csproj" />
     <Compile Include="../Relay/Engine.cs" Link="Engine.cs" />
+    <Compile Include="../Relay/LanLink.cs" Link="LanLink.cs" />
+    <Compile Include="../Relay/LanAdapters.cs" Link="LanAdapters.cs" />
     <Compile Include="../Relay/CabKeyOutput.cs" Link="CabKeyOutput.cs" />
     <Compile Include="../Relay/Device.cs" Link="Device.cs" />
   </ItemGroup>

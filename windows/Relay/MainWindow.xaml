@@ -18,13 +18,29 @@
         </Grid.RowDefinitions>
         <Grid x:Name="DragArea" Background="Transparent">
             <StackPanel Orientation="Horizontal" Spacing="10" Margin="24,0,0,0" VerticalAlignment="Center">
-                <Image x:Name="Brand" Width="24" Height="24"/>
+                <Viewbox x:Name="Brand" Width="27" Height="27" IsHitTestVisible="False">
+                    <!-- The steering wheel from design/AppIcon.svg, drawn directly on the title bar. -->
+                    <Canvas Width="100" Height="100">
+                        <Path Data="M35,12 A41,41 0 1 0 65,12" Stroke="{StaticResource AccentText}"
+                            StrokeThickness="11" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Path Data="M46,9 Q50,8 54,9" Stroke="#FFA323" StrokeThickness="10"
+                            StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Path Data="M11,42 Q50,33 89,42 M50,60 L50,90"
+                            Stroke="{StaticResource AccentText}" StrokeThickness="9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Path Data="M18,43 Q36,44 44,70 L56,70 Q64,44 82,43 L50,37 Z" Fill="{StaticResource AccentText}"/>
+                        <Ellipse Canvas.Left="34" Canvas.Top="34" Width="32" Height="32" Fill="{StaticResource AccentText}"/>
+                        <Ellipse Canvas.Left="39" Canvas.Top="39" Width="22" Height="22" Fill="#0C2A35"/>
+                        <Path Data="M43.5,54 L50,44 L56.5,54 L50,51.5 Z" Fill="#FFCE6B"/>
+                    </Canvas>
+                </Viewbox>
                 <TextBlock Text="掌舵" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <TextBlock Text="ETS2  /  iPhone Wheel" Style="{StaticResource Secondary}" VerticalAlignment="Center"/>
             </StackPanel>
         </Grid>
-        <ScrollViewer Grid.Row="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="26,14,26,24" Spacing="18" MaxWidth="1280">
+        <ScrollViewer Grid.Row="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                      HorizontalContentAlignment="Stretch" ZoomMode="Disabled">
+          <Grid Padding="26,14,26,24">
+            <StackPanel HorizontalAlignment="Stretch" Spacing="18" MaxWidth="1280">
                 <Grid x:Name="Header" ColumnSpacing="12" RowSpacing="14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -92,8 +108,14 @@
                                 </Border>
                                 <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
                                     <TextBlock x:Name="Address" FontWeight="SemiBold" VerticalAlignment="Center" IsTextSelectionEnabled="True"/>
-                                    <Button Click="ShowCode" Content="手动配对"/>
+                                    <Button x:Name="PairButton" Click="ShowCode" Content="手动配对" IsEnabled="False"/>
+                                    <Button x:Name="DiagnosticButton" Click="ShowNetworkStatus" IsEnabled="False"
+                                        ToolTipService.ToolTip="Wi-Fi 连接诊断" AutomationProperties.Name="Wi-Fi 连接诊断">
+                                        <FontIcon Glyph="&#xE9D9;" FontSize="16"/>
+                                    </Button>
                                 </StackPanel>
+                                <TextBlock x:Name="LanStatus" FontSize="12" Foreground="{StaticResource AccentText}"
+                                    HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                             </StackPanel>
                             <StackPanel x:Name="BleBox" Visibility="Collapsed" Spacing="12">
                                 <TextBlock Style="{StaticResource Secondary}" Text="在 iPhone 上选择蓝牙，保持掌舵在前台。在下方选中手机，再确认两端的系统配对提示。"/>
@@ -177,6 +199,7 @@
                     </StackPanel>
                 </Grid>
             </StackPanel>
+          </Grid>
         </ScrollViewer>
     </Grid>
 </Window>

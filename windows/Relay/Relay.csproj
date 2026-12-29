@@ -20,11 +20,10 @@
     <AssemblyName>WheelRelay</AssemblyName>
     <RootNamespace>WheelRelay</RootNamespace>
     <ApplicationIcon>Wheel.ico</ApplicationIcon>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Wheel.ico" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../design/Wheel.png" Link="Brand.png" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Wheel.Core/Wheel.Core.csproj" />
     <PackageReference Include="QRCoder" Version="1.7.0" />
     <!-- Only ship the WinUI stack from Windows App SDK 2.5.1. -->

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Wheel.Core;
@@ -50,8 +51,7 @@ var device=new MockDevice();
 var keys=new MockKeyboard();
 using var engine=new Engine(device,new TruckReader(mapName),keys);
 int epoch=engine.Generation;
-var errors=new System.Collections.Concurrent.ConcurrentQueue<string>();
-using var server=new LanLink(IPAddress.Loopback,engine,errors.Enqueue,port:0);
+using var server=new LanLink(IPAddress.Loopback,engine,port:0);
 using var phone=new UdpClient(new IPEndPoint(IPAddress.Loopback,0));
 phone.Connect(server.Address);
 byte[] key=Convert.FromHexString(server.Code);
@@ -154,7 +154,117 @@ Check(engine.Inspect().Driving,"late BLE disconnect cannot stop a new transport"
 device.FailWrites=true;
 engine.Receive(next,"BLE",Frame(true,4,140));
 Check(!engine.Inspect().Ready && !engine.Inspect().Driving,"output failure releases device");
-Check(errors.IsEmpty,"no unexpected transport errors");
+Check(server.Health is { UdpIssue:null,TcpIssue:null },"no unexpected transport errors");
+
+var wifi=new LanAdapter(IPAddress.Parse("10.21.1.3"),"WLAN",NetworkInterfaceType.Wireless80211,true,false,16);
+var virtualIp=IPAddress.Parse("198.18.0.1");
+var proxy=new LanAdapter(virtualIp,"Proxy",(NetworkInterfaceType)53,true,
+    LanAdapter.IsVirtual((NetworkInterfaceType)53,"TUN",virtualIp),30);
+var localOnly=wifi with { IP=IPAddress.Parse("192.168.137.1"),Name="Local",HasGateway=false };
+var wired=new LanAdapter(IPAddress.Parse("192.168.50.50"),"Ethernet",NetworkInterfaceType.Ethernet,true,false,24);
+var ranked=LanAdapter.Order([proxy,wired,localOnly,wifi,wifi,wifi with{IP=IPAddress.Loopback},wifi with{IP=IPAddress.Parse("169.254.3.2")}]);
+Check(ranked.SequenceEqual(new[]{wifi,wired,localOnly,proxy}),"physical LAN prioritized over proxy, duplicates and link-local skipped");
+Check(LanAdapter.Order([proxy,wired]).First()==wired && LanAdapter.Order([proxy]).Single()==proxy,
+    "Ethernet stays usable and a virtual link can be selected manually");
+
+// Run a separate TCP session on the same IPv4/port pair as the UDP listener.
+// A corrupt or slow stream must not block a different phone or drop its input.
+using var streamWheel=new MockDevice();
+using var receiver=new Engine(streamWheel,new TruckReader(mapName),new MockKeyboard());
+// Optional local diagnostic. Bind an ephemeral port on the recommended
+// adapter and send test frames to that same local address, never to a peer.
+var selfAddress=IPAddress.Loopback;
+if(args.SequenceEqual(new[]{"--check-lan"}))
+{
+    var selected=LanAdapter.Available().FirstOrDefault()??throw new InvalidOperationException("No usable network adapter.");
+    selfAddress=selected.IP;
+    Console.WriteLine($"Local adapter self-test: {selected.Label}");
+}
+using var both=new LanLink(selfAddress,receiver,port:0);
+byte[] streamKey=Convert.FromHexString(both.Code);
+Check(both.Channels=="UDP + TCP" && both.Address.Port>0,"two Wi-Fi transports share the pairing address");
+using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+var ct=deadline.Token;
+async Task<TcpClient> OpenStream()
+{
+    var connection=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
+    await connection.ConnectAsync(both.Address,ct);
+    return connection;
+}
+async Task<byte[]> ReadFeedback(NetworkStream stream)
+{
+    byte[] bytes=new byte[Wire.DatagramLength];
+    await stream.ReadExactlyAsync(bytes,ct);
+    if(!Wire.Authenticate(bytes,streamKey) || bytes[0]!=0x52) throw new Exception("bad stream feedback");
+    return bytes;
+}
+using var stalled=await OpenStream();
+await stalled.GetStream().WriteAsync(new byte[]{0x51,0},ct);
+using(var wrong=await OpenStream())
+{
+    await wrong.GetStream().WriteAsync(Wire.Sign(Frame(false,0),new byte[16]),ct);
+    await WaitFor(()=>both.Health.Invalid==1,"TCP rejects incorrect pairing code without closing listener");
+    Check(receiver.Inspect().Peer==null && both.Health.Authenticated==0,"bad code never pairs");
+}
+receiver.Enable();
+using(var tcpPhone=await OpenStream())
+{
+    var stream=tcpPhone.GetStream();
+    token=0;
+    var helloPacket=Wire.Sign(Frame(false,0),streamKey);
+    await stream.WriteAsync(helloPacket.AsMemory(0,7),ct);
+    await Task.Delay(20);
+    Check(both.Health.Authenticated==0,"incomplete TCP packet held until complete");
+    await stream.WriteAsync(helloPacket.AsMemory(7),ct);
+    var challenge=await ReadFeedback(stream);
+    token=BinaryPrimitives.ReadUInt32LittleEndian(challenge.AsSpan(4));
+    Check(token!=0 && (challenge[1]&16)==0,"TCP response to split hello is an authenticated challenge");
+    var ready=Wire.Sign(Frame(false,0),streamKey);
+    var start=Wire.Sign(Frame(true,1),streamKey);
+    await stream.WriteAsync(ready.Concat(start).ToArray(),ct);
+    var linked=await ReadFeedback(stream);
+    var driving=await ReadFeedback(stream);
+    Check((linked[1]&16)!=0 && (driving[1]&4)!=0 && receiver.Inspect().Driving,
+        "two coalesced TCP frames pair and arm in order");
+    await stream.WriteAsync(Wire.Sign(Frame(true,1,195),streamKey),ct);
+    await ReadFeedback(stream);
+    Check(streamWheel.Current.Y>20000 && receiver.Inspect().Peer!.StartsWith("TCP "),"TCP control reaches vJoy output");
+    using(var other=await OpenStream())
+    {
+        await other.GetStream().WriteAsync(Wire.Sign(Frame(false,0),streamKey),ct);
+        Check(await other.GetStream().ReadAsync(new byte[1],ct)==0 && receiver.Inspect().Driving,
+            "second stream cannot steal or release a live session");
+    }
+    Check(both.Health is { Invalid:1,Replies:4,Authenticated:5 },"diagnostics distinguish bad code, verified records and replies");
+}
+await WaitFor(()=>receiver.Inspect().Peer==null && streamWheel.Current==Output.Idle,"TCP close releases all output");
+using(var oldPhone=new UdpClient(new IPEndPoint(selfAddress,0)))
+{
+    oldPhone.Connect(both.Address);
+    token=0;
+    await oldPhone.SendAsync(Wire.Sign(Frame(false,0),streamKey),ct);
+    var back=await oldPhone.ReceiveAsync(ct);
+    token=BinaryPrimitives.ReadUInt32LittleEndian(back.Buffer.AsSpan(4));
+    await Task.Delay(50);
+    await oldPhone.SendAsync(Wire.Sign(Frame(false,0),streamKey),ct);
+    var response=await oldPhone.ReceiveAsync(ct);
+    Check(Wire.Authenticate(response.Buffer,streamKey) && (response.Buffer[1]&16)!=0 && both.Health.Datagrams==2,
+        "a UDP-only phone can reconnect after TCP");
+}
+using(var reserved=new TcpListener(IPAddress.Loopback,0))
+{
+    reserved.Server.ExclusiveAddressUse=true;
+    reserved.Start();
+    using var udpOnly=new LanLink(IPAddress.Loopback,receiver,((IPEndPoint)reserved.LocalEndpoint).Port);
+    Check(udpOnly.Channels=="UDP" && udpOnly.Health.TcpIssue!=null,"occupied TCP port does not disable UDP");
+}
+using(var reserved=new UdpClient(AddressFamily.InterNetwork))
+{
+    reserved.ExclusiveAddressUse=true;
+    reserved.Client.Bind(new IPEndPoint(IPAddress.Loopback,0));
+    using var tcpOnly=new LanLink(IPAddress.Loopback,receiver,((IPEndPoint)reserved.Client.LocalEndPoint!).Port);
+    Check(tcpOnly.Channels=="TCP" && tcpOnly.Health.UdpIssue!=null,"occupied UDP port does not disable TCP");
+}
 
 sealed class MockKeyboard:IGameKeyboard
 {

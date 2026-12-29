@@ -60,6 +60,7 @@ public readonly record struct Truck(bool Live, ushort SpeedTenths, sbyte Gear, b
 public static class Wire
 {
     public const int Length = 20;
+    public const int DatagramLength = Length + 32;
     public const int Port = 42730;
     public static readonly Guid Service = new("691e4200-7c83-4999-9090-18d137e11001");
     public static readonly Guid Controls = new("691e4201-7c83-4999-9090-18d137e11001");
@@ -86,11 +87,11 @@ public static class Wire
         return b;
     }
 
-    // Wi-Fi signs the complete record. BLE uses encrypted GATT characteristics.
+    // Wi-Fi signs the complete record for UDP and TCP. BLE uses encrypted GATT characteristics.
     public static byte[] Sign(ReadOnlySpan<byte> frame, byte[] key)
     {
         if (frame.Length != Length) throw new ArgumentException("Incorrect frame length");
-        byte[] packet = new byte[Length + 32];
+        byte[] packet = new byte[DatagramLength];
         frame.CopyTo(packet);
         HMACSHA256.HashData(key, frame, packet.AsSpan(Length));
         return packet;
@@ -98,7 +99,7 @@ public static class Wire
 
     public static bool Authenticate(ReadOnlySpan<byte> packet, byte[] key)
     {
-        if (packet.Length != Length + 32) return false;
+        if (packet.Length != DatagramLength) return false;
         Span<byte> tag = stackalloc byte[32];
         HMACSHA256.HashData(key, packet[..Length], tag);
         return CryptographicOperations.FixedTimeEquals(tag, packet[Length..]);

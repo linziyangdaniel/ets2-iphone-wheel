@@ -3,24 +3,22 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
+using System.Net;
+using System.Net.Sockets;
+using System.Buffers.Binary;
+using Wheel.Core;
 
 namespace WheelRelay;
 
 public sealed partial class MainWindow
 {
-    // --check exercises the shipped XAML and QR renderer without opening
-    // sockets, pairing a phone, acquiring vJoy or issuing keyboard input.
+    // --check uses loopback and ephemeral ports only. No phone, vJoy
+    // acquisition, physical keyboard event, or system setting is required.
     private async void CheckWindow()
     {
         try
         {
-            Mode(false);
-            configuring=true;
-            Network.Items.Add("192.168.1.100   ·   Wi-Fi");
-            Network.SelectedIndex=0;
-            QR.Source=RenderCode("OFFLINE|192.168.1.100|00000000000000000000000000000000");
-            Address.Text="192.168.1.100";
-            Hint.Text="在手机上打开掌舵，选择 Wi-Fi 扫描配对码。";
+            await CheckWifi();
             for(int theme=1;theme<=2;theme++)
             {
                 string hex=theme==1?"008272":"7AC9FA";
@@ -28,7 +26,7 @@ public sealed partial class MainWindow
                 await Task.Delay(250);
                 Root.UpdateLayout();
                 if(Root.ActualWidth<900 || Root.ActualHeight<600 ||
-                    Network.SelectedItem?.ToString()?.Contains("192.168.1.100")!=true ||
+                    Network.SelectedItem?.ToString()?.Contains("127.0.0.1")!=true ||
                     QR.ActualWidth<150 || DrivingCard.ActualWidth<350 ||
                     Root.ActualTheme!=(theme==1 ? ElementTheme.Light:ElementTheme.Dark) ||
                     AppearanceSettings.Encode(Brush("Accent").Color)!=hex)
@@ -38,6 +36,9 @@ public sealed partial class MainWindow
             var before=current;
             await AppearanceDialog();
             if(before!=current) throw new InvalidOperationException("Cancel did not restore the previous palette.");
+            await CheckResizing();
+            await CheckLogo();
+            ResetLinks();
             Mode(true);
             if(BleBox.Visibility!=Visibility.Visible || WifiBox.Visibility==Visibility.Visible)
                 throw new InvalidOperationException("Bluetooth panel did not open.");
@@ -57,10 +58,96 @@ public sealed partial class MainWindow
             string probe;
             try {using var joy=new VirtualWheel();probe=joy.Probe();}
             catch(Exception ex) {probe=ex.Message;}
-            File.WriteAllText("Wheel-check.txt","UI OK\n"+probe+"\nPASS theme preview, cancel, persistence and narrow layout");
+            File.WriteAllText("Wheel-check.txt","UI OK\n"+probe+
+                "\nPASS theme preview, cancel, persistence, resizing and transparent logo"+
+                "\nPASS WinUI startup, UDP and TCP pairing plus QR refresh on loopback");
         }
         catch(Exception ex) {App.DiagnosticFailure(ex);}
         finally {Close();}
+    }
+
+    private async Task CheckWifi()
+    {
+        ActivateWifi();
+        var initial=lan??throw new InvalidOperationException("No listener after selecting the first adapter. "+Hint.Text);
+        ActivateWifi();
+        if(!ReferenceEquals(initial,lan) || QR.Source==null || !DiagnosticButton.IsEnabled)
+            throw new InvalidOperationException("Re-selecting Wi-Fi invalidated the pairing code.");
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var ct=limit.Token;
+        foreach(bool tcp in new[]{false,true})
+        {
+            if(tcp) ReloadLan();
+            var link=lan??throw new InvalidOperationException("Missing listener after refresh.");
+            string[] parts=link.Payload.Split('|');
+            if(parts.Length!=3 || parts[0]!="ETS2W1" || parts[1]!=Address.Text ||
+                !IPAddress.IsLoopback(link.Address.Address) || link.Channels!="UDP + TCP" ||
+                (tcp && initial.Code==link.Code)) throw new InvalidOperationException("Incorrect pairing data.");
+            byte[] key=Convert.FromHexString(parts[2]);
+            using var streamPhone=tcp ? new TcpClient(AddressFamily.InterNetwork):null;
+            using var udpPhone=tcp ? null:new UdpClient(AddressFamily.InterNetwork);
+            if(tcp) await streamPhone!.ConnectAsync(link.Address,ct);
+            else udpPhone!.Connect(link.Address);
+            var report=new byte[Wire.Length];
+            report[0]=0x51;
+            for(byte count=1;count<=2;count++)
+            {
+                report[2]=count;
+                var sent=Wire.Sign(report,key);
+                var reply=new byte[Wire.DatagramLength];
+                if(tcp)
+                {
+                    var stream=streamPhone!.GetStream();
+                    await stream.WriteAsync(sent,ct);
+                    await stream.ReadExactlyAsync(reply,ct);
+                }
+                else
+                {
+                    if(count>1) await Task.Delay(60,ct);
+                    await udpPhone!.SendAsync(sent,ct);
+                    reply=(await udpPhone.ReceiveAsync(ct)).Buffer;
+                }
+                if(!Wire.Authenticate(reply,key) || reply[0]!=0x52 ||
+                    ((reply[1] & (byte)Status.Linked)!=0)!=(count==2) ||
+                    BinaryPrimitives.ReadUInt32LittleEndian(reply.AsSpan(4))==0)
+                    throw new InvalidOperationException("Missing signed handshake.");
+                Array.Copy(reply,4,report,4,4);
+            }
+            if(engine.Inspect().Peer==null) throw new InvalidOperationException("UI did not observe the paired device.");
+        }
+        ReloadLan();
+        Draw();
+    }
+
+    private async Task CheckResizing()
+    {
+        // Test the client widths encountered when dragging either edge
+        // across the content width limit and restoring from a wide viewport.
+        foreach(int width in new[]{1024,1600,1920,1360,852,720,1440,1024})
+        {
+            Root.Width=width;
+            await Task.Delay(90);
+            Root.UpdateLayout();
+            foreach(var section in new FrameworkElement[]{Header,Cards})
+            {
+                var x=section.TransformToVisual(Root).TransformPoint(new Windows.Foundation.Point(0,0)).X;
+                double right=Root.ActualWidth-x-section.ActualWidth;
+                if(Math.Abs(x-right)>2 || Math.Abs(section.ActualWidth-Math.Min(1280,width-52))>2)
+                    throw new InvalidOperationException($"{section.Name} viewport {Root.ActualWidth}, left {x}, right {right}, content {section.ActualWidth}.");
+            }
+        }
+    }
+
+    private async Task CheckLogo()
+    {
+        var image=new RenderTargetBitmap();
+        await image.RenderAsync(Brand);
+        using var reader=DataReader.FromBuffer(await image.GetPixelsAsync());
+        byte[] pixels=new byte[reader.UnconsumedBufferLength];
+        reader.ReadBytes(pixels);
+        if(pixels.Length==0 || pixels[3]!=0 || pixels[^1]!=0 ||
+            !Enumerable.Range(0,pixels.Length/4).Any(i=>pixels[4*i+3]>200))
+            throw new InvalidOperationException("Title-bar logo must have transparent corners and visible artwork.");
     }
 
     private async Task CheckAppearance(ContentDialog dialog,ComboBox theme,ToggleSwitch follow,
